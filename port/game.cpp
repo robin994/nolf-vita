@@ -1,0 +1,381 @@
+#include "game.hpp"
+#include "weapon.hpp"
+#include <deque>
+#include <cstring>
+#include <cctype>
+#include <utility>
+namespace {
+using namespace mission;
+using std::string;
+struct Header {
+    char name[48],type[40];
+    Point pos;
+    float yaw;
+    unsigned required,count;
+};
+static_assert(sizeof(Header)==112);
+struct Object {
+    Header h;
+    std::vector<string> cmds;
+    unsigned hits=0;
+};
+std::vector<Object> objects;
+std::deque<std::pair<string,string>> queue;
+float *cam;
+walk::Collision *world;
+string target;
+Gun guns[2];
+string lower(string v){
+    for(char& c:v)c=char(tolower((unsigned char)c));
+    return v;
+}
+bool starts(const string& a,const char* b){return a.compare(0,strlen(b),b)==0;}
+Object* findObj(const string& name){
+    for(auto& o:objects)if(name==o.h.name)return &o;
+    return nullptr;
+}
+void activate(const string& name){
+    for(auto& o:objects)if(name==o.h.name){
+        if(++o.hits<std::max(1u,o.h.required))continue;
+        if(starts(name,"rescue"))++s.rescues;
+        for(auto& cmd:o.cmds)script::run(cmd.c_str());
+    }
+}
+void place(Point p,float yaw){
+    cam[0]=p.x;cam[1]=p.y;cam[2]=p.z;cam[3]=yaw;
+    s.grounded=world->spawn(cam);
+}
+Actor* actor(const string& n){
+    for(auto it=s.actors.rbegin();it!=s.actors.rend();++it)if(it->name==n && it->hp)return &*it;
+    return nullptr;
+}
+void add(const string& name,Point p,int model,bool sniper=false){
+    if(s.actors.size()>=128)return;
+    s.actors.push_back({name,p,p,model,model==3?2:1,sniper?8.f:1.f,0,sniper,{}});
+}
+void populate(const string& name,int model){
+    if(auto o=findObj(name))add(name,o->h.pos,model);
+}
+void route(Actor& a,string list){
+    a.path.clear();
+    list=list.substr(0,list.find(' '));
+    while(!list.empty()){
+        auto end=list.find(',');
+        if(auto node=findObj(list.substr(0,end)))a.path.push_back(node->h.pos);
+        if(end==string::npos)break;
+        list.erase(0,end+1);
+    }
+    std::reverse(a.path.begin(),a.path.end());
+    a.goal=a.pos;
+}
+void dispatch(const string& n,const string& m){
+    if(n=="player"){
+        char action[24]; int id;
+        if(sscanf(m.c_str(),"objective %23s %d",action,&id)==2)script::objective(action,id);
+        if(starts(m,"missionfailed"))s.failed=true;
+        if(starts(m,"teleport "))if(auto o=findObj(m.substr(9)))place(o->h.pos,o->h.yaw);
+    }else if(n=="exit" && m=="trigger")s.exit=true;
+    else if(m=="trigger" || (m=="on" && n=="cinema8")){
+        auto o=findObj(n);
+        if(o && (!strcmp(o->h.type,"Trigger") || n=="cinema8"))activate(n);
+    }else if(starts(n,"spawn") && m=="default"){
+        auto o=findObj(n);
+        if(o && !o->cmds.empty()){
+            char name[48];
+            if(sscanf(o->cmds.front().c_str(),"%*s Name %47[^; ]",name)==1)add(lower(name),o->h.pos,0,true);
+        }
+    }else if(starts(m,"teleport ")){
+        auto o=findObj(m.substr(9));
+        if(o && (starts(n,"cleaner") || starts(n,"senemy") || starts(n,"hostage") || starts(n,"charge")))
+            add(n,o->h.pos,starts(n,"hostage")?6:3);
+    }else if(auto a=actor(n)){
+        auto dest=m.find("dest=");
+        if(dest!=string::npos)route(*a,m.substr(dest+5));
+        if(starts(m,"goto pts="))route(*a,m.substr(9));
+        if(starts(m,"target "))a->target=m.substr(7);
+        if(m=="remove")a->hp=0;
+    }
+}
+void drain(){
+    unsigned budget=512;
+    while(!queue.empty() && budget--){
+        auto msg=std::move(queue.front());queue.pop_front();
+        dispatch(msg.first,msg.second);
+    }
+    if(!queue.empty()){queue.clear();s.failed=true;}
+}
+void phase(int next){
+    s.time=0;s.phase=next;target.clear();
+    if(s.scene==1){
+        switch(next){
+        case 0:
+            populate("diplomat1",1);
+            for(char i='1';i<='5';i++)populate(string("bystander")+i,i=='2'?6:i=='4'?7:2);
+            activate("cinema2");
+            break;
+        case 1:activate("first");break;
+        case 2:
+            if(auto a=actor("diplomat1"))a->hp=0;
+            populate("diplomat2",1);
+            place({672,301,-240},4.71239f);
+            script::run("msg diplomat2 (goto pts=path17,path9,path7,path8 move=walk)");
+            activate("third");activate("third1");break;
+        case 3:activate("trigger8");target="trigger3";break;
+        case 4:
+            activate("trigger3");populate("diplomat3",1);
+            place({3544,29,-392},1.5708f);
+            activate("fourth0");
+            script::run("delay 6 (msg fourth trigger);delay 12 (msg fourth trigger)");
+            break;
+        case 5:activate("cinema3");target="end";break;
+        }
+    }else if(s.scene==2){
+        if(!next){activate("clean1");target="c2trigger";}
+        else {activate("c2trigger");activate("clean2");}
+    }else if(s.scene==3){
+        if(!next){
+            for(auto& o:objects)if(strstr(o.h.name,"thug") && starts(o.h.type,"AI_BAD"))add(o.h.name,o.h.pos,3);
+            activate("cinema1");target="toolate";
+        }else {activate("toolate");target="leave";}
+    }else if(!next){
+        for(auto& o:objects)if(starts(o.h.type,"AI_BAD"))add(o.h.name,o.h.pos,3);
+        script::run("msg player (teleport m1tp)");
+        activate("clean");target="foundruinstrigger";
+    }else {activate("foundruinstrigger");target="trigger0";}
+    drain();
+}
+void interact(bool use){
+    s.marked=false;s.hint="";
+    if(s.scene==2 && s.phase==1){
+        float best=1e9;
+        for(auto& o:objects)if(!strcmp(o.h.type,"Switch") && starts(o.h.name,"charge") && !o.hits){
+            float d=distance(eye(),o.h.pos);
+            if(d<best){best=d;target=o.h.name;}
+        }
+        if(best==1e9){
+            target.clear();
+            for(auto& a:s.actors)if(a.hp && starts(a.name,"senemy") && distance(eye(),a.pos)<best){
+                best=distance(eye(),a.pos);s.mark=a.pos;s.marked=true;
+            }
+        }
+    }
+    auto o=target.empty()?nullptr:findObj(target);
+    if(!o || (s.scene==1 && s.phase==3 && !script::has(5010)))return;
+    s.mark=o->h.pos;s.marked=true;
+    bool charge=starts(target,"charge");
+    if(distance(eye(),s.mark)>(charge?130:210))return;
+    if(charge && !world->visible(eye(),s.mark))return;
+    s.hint=charge?"X  DISARM":"X  CONTINUE";
+    if(!use)return;
+    if(charge){activate(target);++s.disarmed;}
+    else if(target=="end" || target=="leave" || target=="trigger0"){
+        activate(target);target.clear();
+    }else phase(s.phase+1);
+    drain();
+    if(script::done(5014))s.exit=true;
+}
+void shoot(float pitch){
+    auto& gun=guns[s.gun];
+    Point p=eye(),dir=trajectory(gun,cam[3],pitch,s.spread);
+    float best=gun.range;
+    Actor* hit=nullptr;
+    for(auto& a:s.actors)if(a.hp){
+        for(int y:{-21,0,23}){
+            Point q={a.pos.x,a.pos.y+y,a.pos.z};
+            float x=q.x-p.x,h=q.y-p.y,z=q.z-p.z;
+            float t=x*dir.x+h*dir.y+z*dir.z;
+            if(t<=0 || t>=best || x*x+h*h+z*z-t*t>18*18)continue;
+            if(world->visible(p,q)){hit=&a;best=t;}
+        }
+    }
+    if(!hit)return;
+    hit->hp=std::max(0,hit->hp-(s.gun?2:1));
+    if(hit->hp)return;
+    if(hit->hostile())++s.kills;
+    if(auto o=findObj(hit->name))for(auto& cmd:o->cmds)script::run(cmd.c_str());
+    if(!hit->hostile())s.failed=true;
+}
+// Adapt the PC state to our local path and weapon services. The original
+// constructor sets IgnoreVisibility for this scripted assassination.
+struct Follow {
+    Actor& a;
+    float dt;
+    bool IsSet()const{return !IsDone();}
+    bool IsDone()const{return a.path.empty() && distance(a.pos,a.goal)<1;}
+    void Update(){
+        float d=distance(a.pos,a.goal);
+        if(d<1 && !a.path.empty()){a.goal=a.path.back();a.path.pop_back();d=distance(a.pos,a.goal);}
+        if(d<1)return;
+        float t=std::min(1.f,dt*(a.assassin?175:75)/d);
+        a.yaw=atan2f(a.goal.x-a.pos.x,a.goal.z-a.pos.z);
+        a.pos.x+=(a.goal.x-a.pos.x)*t;
+        a.pos.y+=(a.goal.y-a.pos.y)*t;
+        a.pos.z+=(a.goal.z-a.pos.z)*t;
+    }
+};
+struct Shot {
+    Actor& a;
+    Actor* victim;
+    float dt;
+    bool IsReloading()const{return a.reload>0;}
+    bool NeedsReload()const{return !a.rounds;}
+    void Reload(){a.reload=1.5f;}
+    void Update(){
+        if(IsReloading()){
+            if((a.reload-=dt)<=0)a.rounds=10;
+            return;
+        }
+        if((a.timer-=dt)<=0 && victim){
+            --a.rounds;
+            victim->hp=0;
+            activate("failure");
+        }
+    }
+};
+struct LocalState {
+    Follow* m_pStrategyFollowPath;
+    Shot* m_pStrategyShoot;
+    bool m_bIgnoreVisibility=true;
+    Actor& owner(){return m_pStrategyFollowPath->a;}
+    LocalState* GetAI(){return this;}
+    LocalState* GetTarget(){return this;}
+    bool HasTarget(){return m_pStrategyShoot->victim!=nullptr;}
+    bool IsVisibleFromWeapon(){return world->visible(owner().pos,m_pStrategyShoot->victim->pos);}
+    void ChangeState(const char*){owner().target.clear();}
+    void Update(){
+        m_pStrategyShoot->victim=actor(owner().target);
+    }
+    void FaceTarget(){
+        auto t=m_pStrategyShoot->victim->pos;
+        owner().yaw=atan2f(t.x-owner().pos.x,t.z-owner().pos.z);
+    }
+};
+struct CAIHumanStateAssassinate:LocalState {
+    using super=LocalState;
+    void Update();
+};
+#include "assassinate.inc"
+
+void think(Actor& a,float dt){
+    Follow path{a,dt};
+    if(a.assassin){
+        Shot shot{a,nullptr,dt};
+        CAIHumanStateAssassinate state{{&path,&shot}};
+        state.Update();
+        return;
+    }
+    if(path.IsSet()){path.Update();return;}
+    if(!a.hostile())return;
+    Point p=eye();
+    a.yaw=atan2f(p.x-a.pos.x,p.z-a.pos.z);
+    if(distance(a.pos,p)<980 && (a.timer-=dt)<=0){
+        Point muzzle=a.pos;muzzle.y+=23;
+        if(world->visible(muzzle,p)){
+            s.health=std::max(0,s.health-7);s.hurt=.25f;
+            if(!s.health)s.failed=true;
+            a.timer=1.9f;
+        }else a.timer=.45f;
+    }
+}
+}
+namespace script {
+void receive(const char* n,const char* m){if(queue.size()<512)queue.emplace_back(lower(n),lower(m));}
+}
+namespace mission {
+Session s;
+Point eye(){return {cam[0],cam[1]+25,cam[2]};}
+float distance(Point a,Point b){
+    float x=a.x-b.x,y=a.y-b.y,z=a.z-b.z;
+    return sqrtf(x*x+y*y+z*z);
+}
+bool begin(FILE* f,int scene,walk::Collision& map,float* camera){
+    cam=camera;world=&map;objects.clear();queue.clear();script::reset();
+    s={};s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
+    char magic[4];
+    if(!fread(magic,4,1,f)||memcmp(magic,"EVT2",4)||!fread(guns,sizeof(guns),1,f))return false;
+    for(int i=0;i<2;++i){
+        auto& g=guns[i];
+        if(g.nMinPerturb<0 || g.nMinPerturb>g.nMaxPerturb || g.nMaxPerturb>1000 ||
+           g.clip<1 || g.clip>100 || g.range<1 || g.delay<=0 || !(g.decay>0 && g.decay<5) ||
+           !(g.recoil>=0 && g.recoil<90))return false;
+        s.ammo[i]=s.capacity[i]=g.clip;
+        s.reserve[i]=g.clip*4;
+    }
+    s.grounded=map.spawn(cam);
+    Header h;
+    while(size_t bytes=fread(&h,1,sizeof(h),f)){
+        if(bytes!=sizeof(h) || h.name[47] || h.type[39] || h.count>64 || objects.size()>=4096)return false;
+        Object o{h,{}};
+        for(unsigned i=0;i<h.count;i++){
+            unsigned short len;
+            if(!fread(&len,2,1,f)||len>2048)return false;
+            string cmd(len,' ');
+            if(fread(cmd.data(),1,len,f)!=len)return false;
+            o.cmds.push_back(cmd);
+        }
+        objects.push_back(std::move(o));
+    }
+    if(ferror(f) || !findObj(scene==4?"clean":"clean1"))return false;
+    phase(0);
+    return true;
+}
+// Temporary traversal aid for maps with missing lifts, doors and ladders.
+// Only move to a stable, visible point. The caller still has to interact.
+bool approach(){
+    if(!s.marked || s.failed || s.exit)return false;
+    if(target=="foundruinstrigger"){
+        // The trigger is above the sea bed. Swimming is still missing.
+        cam[0]=s.mark.x;cam[1]=s.mark.y-25;cam[2]=s.mark.z+96;cam[3]=3.141593f;
+        s.grounded=false;
+        return true;
+    }
+    float radius=starts(target,"charge")?112:176;
+    for(float r=radius;r>=16;r-=16){
+        for(int i=0;i<16;++i){
+            float angle=i*.39269908f;
+            float x=s.mark.x+r*sinf(angle),z=s.mark.z+r*cosf(angle);
+            for(float dh:{0.f,24.f,-24.f,48.f,-48.f,72.f,-72.f,96.f,-96.f,-120.f,-144.f,-168.f,-192.f}){
+                float y=s.mark.y+dh;
+                if(!world->stand(x,z,y))continue;
+                Point p{x,y+25,z};
+                if(distance(p,s.mark)>(s.scene==4?210:radius+17) || !world->visible(p,s.mark))continue;
+                cam[0]=x;cam[1]=y;cam[2]=z;cam[3]=atan2f(s.mark.x-x,s.mark.z-z);
+                s.grounded=true;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
+    if(s.failed || s.exit)return -1;
+    s.time+=dt;s.sinceShot+=dt;s.cooldown-=dt;s.hurt-=dt;
+    script::update(dt);drain();
+    if(s.failed || s.exit)return -1;
+    s.recoil=std::max(0.f,s.recoil-s.decay*dt);
+    int sound=-1;
+    if(s.reload>0 && (s.reload-=dt)<=0){
+        int count=std::min(s.reserve[s.gun],guns[s.gun].clip-s.ammo[s.gun]);
+        s.ammo[s.gun]+=count;s.reserve[s.gun]-=count;
+    }
+    if(swap){s.sinceShot=10;s.gun^=1;s.reload=0;s.cooldown=.35f;}
+    if(reload && s.reserve[s.gun] && s.reload<=0 && s.ammo[s.gun]<guns[s.gun].clip)s.reload=1.55f;
+    if(fire && s.cooldown<=0 && s.reload<=0 && s.ammo[s.gun]){
+        --s.ammo[s.gun];s.cooldown=guns[s.gun].delay*.001f;
+        s.sinceShot=0;sound=s.gun;shoot(pitch);drain();
+        s.recoil=guns[s.gun].recoil*.01745329f;
+        s.decay=s.recoil/guns[s.gun].decay;
+    }
+    bool defending=false;
+    for(auto& a:s.actors)if(a.hp){think(a,dt);defending|=a.assassin;}
+    drain();
+    if(s.scene==1 && !defending){
+        if((s.phase==0 && s.time>5) || (s.phase==1 && s.time>13) ||
+           (s.phase==2 && s.time>19) || (s.phase==4 && s.time>13))phase(s.phase+1);
+    }
+    interact(use);
+    s.goal=0;
+    for(int id:{5010,5006,5001,5011,5005,5012,5013,5014})if(script::has(id)){s.goal=id;break;}
+    return sound;
+}
+}

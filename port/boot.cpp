@@ -4,6 +4,7 @@
 extern "C" void RenderDLLSetup(RenderStruct*);
 static RenderStruct api;
 static SharedTexture image, skins[2];
+namespace play {static void init();static void close();}
 static bool load_model();
 static bool load_world();
 static void free_world();
@@ -57,11 +58,12 @@ extern "C" int boot_renderer() {
         }
     }
     bool model=load_model();
+    play::init();
     world=load_world();
     if (logFile) {
         fprintf(logFile,"renderer=%s version=%u archive=%d model=%d world=%d texture_bytes=%u gl_error=%x\n",
             rd_Describe(),unsigned(init.m_nVersion),archive,model,world,unsigned(api.m_nBytes[2]),unsigned(glGetError()));
-        fclose(logFile);
+        fclose(logFile);logFile=nullptr;
     }
     rd_Disable(RD_DEPTH_TEST);
     rd_MatrixMode(RD_PROJECTION);
@@ -90,6 +92,7 @@ extern "C" void shutdown_renderer() {
     if (image.m_pRenderData) api.UnbindTexture(&image);
     for (auto& skin:skins) if (skin.m_pRenderData) api.UnbindTexture(&skin);
     free_world();
+    play::close();
     api.Term();
 }
 
@@ -99,7 +102,7 @@ struct Vertex { float xyz[3]; uint8_t rgba[4]; float uv[2]; };
 static_assert(sizeof(Vertex)==24);
 struct Mesh {
     Vertex vertices[4096];
-    uint16_t indices[4096];
+    uint16_t indices[8192];
     uint32_t count[2];
 };
 static Mesh mesh[5];
@@ -138,6 +141,7 @@ static bool load_model() {
 
 #include <cmath>
 #include "world.inc"
+#include "play.inc"
 extern "C" void draw_frame(unsigned buttons,int lx,int ly,int rx,int ry) {
     static unsigned old=0,lod=0;
     static bool menu=false,spin=true;
@@ -145,27 +149,61 @@ extern "C" void draw_frame(unsigned buttons,int lx,int ly,int rx,int ry) {
     static uint64_t last=0;
     unsigned press=buttons&~old;
     old=buttons;
-    if (press&SCE_CTRL_CROSS) menu=!menu;
+
     if (press&SCE_CTRL_TRIANGLE) spin=!spin;
     if (press&SCE_CTRL_RIGHT) lod=(lod+1)%5;
     if (press&SCE_CTRL_LEFT) lod=(lod+4)%5;
     const auto now=sceKernelGetProcessTimeWide();
-    float dt=last && now-last<100000 ? (now-last)*.000001f : 0;
+    float dt=last ? fminf(.1f,(now-last)*.000001f) : 0;
     last=now;
     if (!tourFrame) {
         FILE* flag=fopen("ux0:data/NOLF10001/tour.flag","rb");
         tour=flag!=nullptr;
+        play::start();
+        FILE* replayFile=fopen("ux0:data/NOLF10001/mission.flag","rb");
+        play::regression=replayFile && play::active;
+        if(replayFile)fclose(replayFile);
         if (flag) fclose(flag);
+    }
+    if(play::regression && play::active){
+        lx=ly=rx=ry=0;
+        play::control(buttons,press,dt);
     }
     ++tourFrame;
     bool advance=tour && tourFrame%10==0 && tourFrame/10<levelCount;
-    if (advance || (press&(SCE_CTRL_UP|SCE_CTRL_DOWN))) {
+    bool toggle=press&SCE_CTRL_SELECT;
+    if(toggle)play::explore=!play::explore;
+    bool resume=play::active && (press&SCE_CTRL_CROSS) && (mission::s.failed || (mission::s.exit && level<3));
+    if (toggle || resume || advance || (press&(SCE_CTRL_UP|SCE_CTRL_DOWN))) {
         glFinish();
         free_world();
-        level=(level+((press&SCE_CTRL_DOWN)?levelCount-1:1))%levelCount;
+        if(resume){if(!mission::s.failed)++level;}
+        else if(!toggle)level=(level+((press&SCE_CTRL_DOWN)?levelCount-1:1))%levelCount;
         world=load_world();
+        play::start();
         menu=false;
+        press=0;dt=0;
     }
+    if(play::active){
+        auto& state=mission::s;
+        if(press&SCE_CTRL_RIGHT)play::assist=!play::assist;
+        zoom=(buttons&SCE_CTRL_LTRIGGER)?(state.gun?4.f:1.6f):1.f;
+        if(state.failed || state.exit)dt=0;
+        if((press&SCE_CTRL_CIRCLE) && mission::approach()){
+            tilt=0;walking=state.grounded;
+        }
+        state.spread=zoom>1 ? 0.f : std::min(1.f,.25f+fabsf(axis(lx))+fabsf(axis(ly)));
+        float kick=state.recoil;
+        tilt+=kick;
+        draw_world(0,lx,ly,rx,ry,dt);
+        int shot=mission::frame(dt,tilt,buttons&SCE_CTRL_RTRIGGER,press&SCE_CTRL_SQUARE,press&SCE_CTRL_TRIANGLE,press&SCE_CTRL_CROSS);
+        if(shot>=0)play::sound=shot;
+        walking=state.grounded;
+        play::draw();
+        tilt-=kick;
+        return;
+    }
+    if (press&SCE_CTRL_CROSS) menu=!menu;
     if ((press&SCE_CTRL_SQUARE) && batchCount) world=!world;
     if (world && !menu) {
         draw_world(buttons,lx,ly,rx,ry,dt);

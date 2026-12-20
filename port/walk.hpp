@@ -22,6 +22,26 @@ class Collision {
         return u*u+v*v;
     }
 public:
+    bool visible(Point from,Point to) const {
+        auto sub=[](Point a,Point b){return Point{a.x-b.x,a.y-b.y,a.z-b.z};};
+        auto cross=[](Point a,Point b){return Point{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};};
+        auto dot=[](Point a,Point b){return a.x*b.x+a.y*b.y+a.z*b.z;};
+        Point d=sub(to,from);
+        for (const auto& [a,b,c]:triangles) {
+            Point e=sub(b,a),f=sub(c,a),h=cross(d,f);
+            float det=dot(e,h);
+            if (fabsf(det)<.00001f) continue;
+            Point s=sub(from,a);
+            float u=dot(s,h)/det;
+            if (u<0 || u>1) continue;
+            Point q=cross(s,e);
+            float v=dot(d,q)/det;
+            if (v<0 || u+v>1) continue;
+            float t=dot(f,q)/det;
+            if (t>.0001f && t<.9999f) return false;
+        }
+        return true;
+    }
     bool load(FILE* f) {
         unsigned n;
         if (fread(&n,4,1,f)!=1 || n>50000 || n==0) return false;

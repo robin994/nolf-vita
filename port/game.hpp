@@ -1,0 +1,33 @@
+#pragma once
+#include "walk.hpp"
+#include "commands.hpp"
+#include <string>
+namespace mission {
+using walk::Point;
+struct Actor {
+    std::string name;
+    Point pos,goal;
+    int model,hp;
+    float timer,yaw;
+    bool assassin=false;
+    std::vector<Point> path;
+    std::string target;
+    int rounds=10;
+    float reload=0;
+    bool hostile() const {return model==0 || model==3;}
+};
+struct Session {
+    std::vector<Actor> actors;
+    Point mark;
+    int scene,phase,kills,health,gun,ammo[2],capacity[2],reserve[2],goal,disarmed,rescues;
+    float time,sinceShot,cooldown,reload,hurt,spread,recoil,decay;
+    bool failed,exit,marked,grounded;
+    const char* hint;
+};
+extern Session s;
+bool begin(FILE*,int,walk::Collision&,float*);
+bool approach();
+int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use);
+float distance(Point,Point);
+Point eye();
+}

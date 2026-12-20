@@ -13,3 +13,5 @@ for name in NOLF.REZ NOLF2.REZ; do
         mv "$out/$name.tmp" "$out/$name"
     fi
 done
+python3 -B port/mission_data.py "$root" "$out"
+python3 -B port/lighting.py "$root" "$out"

@@ -1,0 +1,16 @@
+phase scene=1 phase=0 objective=0 kills=0 disarmed=0 rescues=0 hp=100 gl=0
+phase scene=1 phase=1 objective=5001 kills=0 disarmed=0 rescues=0 hp=100 gl=0
+phase scene=1 phase=2 objective=5001 kills=3 disarmed=0 rescues=0 hp=100 gl=0
+phase scene=1 phase=3 objective=5001 kills=6 disarmed=0 rescues=0 hp=100 gl=0
+phase scene=1 phase=4 objective=5001 kills=6 disarmed=0 rescues=0 hp=100 gl=0
+phase scene=1 phase=5 objective=5006 kills=9 disarmed=0 rescues=0 hp=100 gl=0
+exit scene=1 phase=5 objective=0 kills=9 disarmed=0 rescues=0 hp=100 gl=0
+phase scene=2 phase=0 objective=5011 kills=0 disarmed=0 rescues=0 hp=100 gl=0
+phase scene=2 phase=1 objective=5005 kills=0 disarmed=0 rescues=0 hp=100 gl=0
+exit scene=2 phase=1 objective=0 kills=2 disarmed=8 rescues=1 hp=100 gl=0
+phase scene=3 phase=0 objective=5012 kills=0 disarmed=0 rescues=0 hp=100 gl=0
+phase scene=3 phase=1 objective=0 kills=0 disarmed=0 rescues=0 hp=100 gl=0
+exit scene=3 phase=1 objective=0 kills=0 disarmed=0 rescues=0 hp=100 gl=0
+phase scene=4 phase=0 objective=5013 kills=0 disarmed=0 rescues=0 hp=100 gl=0
+phase scene=4 phase=1 objective=5014 kills=0 disarmed=0 rescues=0 hp=100 gl=0
+exit scene=4 phase=1 objective=0 kills=0 disarmed=0 rescues=0 hp=100 gl=0

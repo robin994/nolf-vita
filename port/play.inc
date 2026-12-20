@@ -1,0 +1,338 @@
+#include "game.hpp"
+#include <psp2/audioout.h>
+#include <atomic>
+namespace play {
+static Mesh cast[10];
+static SharedTexture look[10][2];
+static bool available,active,explore;
+static GLuint atlas;
+static unsigned char widths[128];
+static SharedTexture scope;
+static bool assist;
+static std::vector<short> samples[2];
+static std::atomic<int> sound{-1};
+static std::atomic<bool> stop{false};
+static int thread=-1;
+static int mixer(SceSize,void*){
+    int port=sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM,512,22050,SCE_AUDIO_OUT_MODE_MONO);
+    if(port<0)return port;
+    int gun=-1;
+    unsigned pos=0;
+    while(!stop.load()){
+        short pcm[512]={};
+        int next=sound.exchange(-1);
+        if(next>=0){gun=next;pos=0;}
+        if(gun>=0)for(auto& x:pcm){
+            if(pos>=samples[gun].size()){gun=-1;break;}
+            x=samples[gun][pos++];
+        }
+        if(sceAudioOutOutput(port,pcm)<0)break;
+    }
+    sceAudioOutReleasePort(port);
+    return 0;
+}
+struct Clip {
+    std::vector<unsigned> times;
+    std::vector<float> positions;
+};
+static Clip clips[10][3];
+static unsigned vertices[10];
+static bool load_poses(FILE* f){
+    char magic[4];
+    if(!fread(magic,4,1,f)||memcmp(magic,"ABC3",4))return false;
+    size_t budget=16*1024*1024;
+    for(int id=0;id<10;id++){
+        unsigned n;
+        if(!fread(&n,4,1,f)||n!=vertices[id])return false;
+        for(auto& clip:clips[id]){
+            unsigned count;
+            if(!fread(&count,4,1,f)||count<2||count>512||count*n*12>budget)return false;
+            budget-=count*n*12;
+            clip.times.resize(count);
+            clip.positions.resize(count*n*3);
+            if(fread(clip.times.data(),4,count,f)!=count || clip.times.front()!=0 ||
+               !clip.times.back() || !std::is_sorted(clip.times.begin(),clip.times.end()) ||
+               fread(clip.positions.data(),12,count*n,f)!=count*n)return false;
+        }
+    }
+    return true;
+}
+static void pose(int id,int motion,float t){
+    auto& clip=clips[id][motion];
+    unsigned n=vertices[id];
+    float ms=fmodf(fmaxf(0,t)*1000.f,float(clip.times.back()));
+    unsigned b=std::upper_bound(clip.times.begin(),clip.times.end(),ms)-clip.times.begin();
+    if(b>=clip.times.size())b=clip.times.size()-1;
+    unsigned a=b-1;
+    float mix=(ms-clip.times[a])/std::max(1u,clip.times[b]-clip.times[a]);
+    auto prev=clip.positions.data()+3*n*a;
+    auto next=clip.positions.data()+3*n*b;
+    for(unsigned i=0;i<n;++i){
+        for(float& p:cast[id].vertices[i].xyz){
+            p=*prev+(*next-*prev)*mix;
+            ++prev;++next;
+        }
+    }
+}
+static bool meshes(FILE* f){
+    int slot=0;
+    for(auto& m:cast){
+        unsigned n;
+        if(!fread(&n,4,1,f)||!n||n>4096||fread(m.count,4,2,f)!=2 ||
+           m.count[0]>8192||m.count[1]>8192-m.count[0])return false;
+        vertices[slot]=n;
+        unsigned count=m.count[0]+m.count[1];
+        if(fread(m.vertices,24,n,f)!=n||fread(m.indices,2,count,f)!=count)return false;
+        for(unsigned j=0;j<count;j++)if(m.indices[j]>=n)return false;
+        for(int k=0;k<(slot>=8?1:2);++k){
+            auto& skin=look[slot][k];
+            unsigned bytes;
+            if(!fread(&bytes,4,1,f))return false;
+            unsigned offset=ftell(f);
+            if(!load(f,{offset,bytes},skin)||fseek(f,offset+bytes,SEEK_SET))return false;
+        }
+        ++slot;
+    }
+    return true;
+}
+static void init(){
+    FILE* f=fopen("ux0:data/NOLF10001/cast.bin","rb");
+    if(!f)return;
+    bool ok=meshes(f);fclose(f);
+    if(!ok)return;
+    f=fopen("ux0:data/NOLF10001/poses.bin","rb");
+    if(!f)return;
+    ok=load_poses(f);fclose(f);
+    if(!ok)return;
+    f=fopen("ux0:data/NOLF10001/hud.bin","rb");
+    if(!f)return;
+    std::vector<unsigned> pixels(512*256);
+    ok=fread(pixels.data(),4,pixels.size(),f)==pixels.size() && fread(widths,1,128,f)==128;
+    fclose(f);
+    f=fopen("ux0:data/NOLF10001/NOLF2.REZ","rb");
+    if(f){
+        nolf::Range r;
+        if(nolf::lookup(f,"STATBAR/SPRTEX/SCOPE1_FADE.DTX",r))load(f,r,scope);
+        fclose(f);
+    }
+    if(!ok)return;
+    glGenTextures(1,&atlas);glBindTexture(GL_TEXTURE_2D,atlas);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,512,256,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    available=true;
+    for(int i=0;i<2;i++){
+        f=fopen(i?"ux0:data/NOLF10001/DRAGUNOV.pcm":"ux0:data/NOLF10001/P38.pcm","rb");
+        if(f){
+            samples[i].resize(22050*5);
+            samples[i].resize(fread(samples[i].data(),2,samples[i].size(),f));
+            fclose(f);
+        }
+    }
+    thread=sceKernelCreateThread("NOLF audio",mixer,0x10000100,32768,0,0,nullptr);
+    if(thread>=0 && sceKernelStartThread(thread,0,nullptr)<0){sceKernelDeleteThread(thread);thread=-1;}
+}
+static void close(){
+    if(thread>=0){
+        stop=true;sceKernelWaitThreadEnd(thread,nullptr,nullptr);sceKernelDeleteThread(thread);
+    }
+    if(scope.m_pRenderData)api.UnbindTexture(&scope);
+    if(atlas)glDeleteTextures(1,&atlas);
+    for(auto& pair:look)for(auto& t:pair)if(t.m_pRenderData)api.UnbindTexture(&t);
+}
+static void start(){
+    active=false;zoom=1;
+    if(!available || explore || tour || replay || level>=4 || !world || !hasCollision)return;
+    char path[80];
+    snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.evt",levels[level]);
+    FILE* f=fopen(path,"rb");
+    if(!f)return;
+    active=mission::begin(f,level+1,map,camera);
+    fclose(f);
+    if(active)walking=mission::s.grounded;
+    f=fopen("ux0:data/NOLF10001/mission.log","a");
+    if(f){
+        fprintf(f,"%s active=%d ground=%d actors=%u objective=%d gl=%x\n",levels[level],active,walking,unsigned(mission::s.actors.size()),script::has(5001),unsigned(glGetError()));
+        fclose(f);
+    }
+}
+static void drawMesh(int id){
+    auto& m=cast[id];
+    glVertexPointer(3,GL_FLOAT,sizeof(Vertex),m.vertices->xyz);
+    glColorPointer(4,GL_UNSIGNED_BYTE,sizeof(Vertex),m.vertices->rgba);
+    glTexCoordPointer(2,GL_FLOAT,sizeof(Vertex),m.vertices->uv);
+    for(int k=0;k<2;k++){
+        if(!m.count[k])continue;
+        rd_BindTexture(static_cast<MRTexture*>(look[id][k].m_pRenderData)->m_Id);
+        glDrawElements(GL_TRIANGLES,m.count[k],GL_UNSIGNED_SHORT,m.indices+(k?m.count[0]:0));
+    }
+}
+static Vertex hud[1536];
+static unsigned used;
+static uint8_t tint[4];
+static void color(float r,float g,float b,float a){
+    tint[0]=r*255;tint[1]=g*255;tint[2]=b*255;tint[3]=a*255;
+}
+static void quad(float x,float y,float w,float h,float u=4,float v=4,float du=0,float dv=0){
+    if(used+6>1536)return;
+    for(int k:{0,1,2,0,2,3}){
+        float i=k==1 || k==2,j=k>=2;
+        auto& p=hud[used++];
+        p={{x+w*i,y+h*j,0},{},{(u+du*i)/512,(v+dv*j)/256}};
+        memcpy(p.rgba,tint,4);
+    }
+}
+static void flush(){
+    glEnableClientState(GL_VERTEX_ARRAY);glEnableClientState(GL_COLOR_ARRAY);glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glVertexPointer(3,GL_FLOAT,sizeof(Vertex),hud->xyz);
+    glColorPointer(4,GL_UNSIGNED_BYTE,sizeof(Vertex),hud->rgba);
+    glTexCoordPointer(2,GL_FLOAT,sizeof(Vertex),hud->uv);
+    glDrawArrays(GL_TRIANGLES,0,used);
+    glDisableClientState(GL_VERTEX_ARRAY);glDisableClientState(GL_COLOR_ARRAY);glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+}
+static void label(float x,float y,const char* text){
+    for(;*text;++text){
+        unsigned c=(unsigned char)*text;
+        if(c>=128 || !widths[c]){x+=6;continue;}
+        float w=widths[c];
+        quad(x,y,w*1.13f,21,c%16*32,c/16*32,w,19);
+        x+=roundf(w*1.13f)+2;
+    }
+}
+static void marker(walk::Point pos,bool enemy){
+    auto p=mission::eye();
+    float x=pos.x-p.x,z=pos.z-p.z,y=pos.y-p.y;
+    float f=x*sinf(camera[3])+z*cosf(camera[3]);
+    float h=x*cosf(camera[3])-z*sinf(camera[3]);
+    float depth=f*cosf(tilt)+y*sinf(tilt);
+    float u=480+362.6667f*zoom*h/fmaxf(1,depth);
+    float v=272-335.9f*zoom*(y*cosf(tilt)-f*sinf(tilt))/fmaxf(1,depth);
+    if(depth<=0)u=h<0?22:938;
+    u=std::clamp(u,22.f,938.f);v=std::clamp(v,80.f,460.f);
+    color(1,enemy?.16f:.83f,enemy?.10f:.2f,1);
+    quad(u-6,v-3,12,5);quad(u-2,v,4,6);
+}
+static void draw(){
+    auto& s=mission::s;
+    glEnableClientState(GL_VERTEX_ARRAY);glEnableClientState(GL_TEXTURE_COORD_ARRAY);glEnableClientState(GL_COLOR_ARRAY);
+    for(auto& a:s.actors)if(a.hp && mission::distance(a.pos,mission::eye())<4000){
+        int motion=mission::distance(a.pos,a.goal)>=1 ? 1 : a.hostile() && a.timer>1.55f && !a.assassin ? 2 : 0;
+        float clock=s.time+fabsf(a.pos.x)*.0001f;
+        pose(a.model,motion,clock);
+        glPushMatrix();glTranslatef(a.pos.x,a.pos.y,a.pos.z);
+        glRotatef(a.yaw*57.29578f,0,1,0);drawMesh(a.model);
+        if(a.hostile()){
+            int held=a.model==0?8:9;
+            pose(held,motion,clock);drawMesh(held);
+        }
+        glPopMatrix();
+    }
+    if(zoom==1){
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glMatrixMode(GL_PROJECTION);glLoadIdentity();
+        glFrustumf(-.0132353f,.0132353f,-.008098f,.008098f,.01f,16);
+        glMatrixMode(GL_MODELVIEW);glLoadIdentity();
+        glScalef(1,1,-1);
+        glTranslatef(.4f,s.gun?-1.f:-.5f,s.gun?.7f:1.3f);
+        int weapon=4+s.gun;
+        if(s.reload>0)pose(weapon,2,1.55f-s.reload);
+        else if(s.sinceShot*1000<clips[weapon][1].times.back())pose(weapon,1,s.sinceShot);
+        else pose(weapon,0,s.time);
+        drawMesh(4+s.gun);
+    }
+    glDisableClientState(GL_VERTEX_ARRAY);glDisableClientState(GL_TEXTURE_COORD_ARRAY);glDisableClientState(GL_COLOR_ARRAY);
+    glDisable(GL_DEPTH_TEST);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    glMatrixMode(GL_PROJECTION);glLoadIdentity();glOrtho(0,960,544,0,-1,1);
+    glMatrixMode(GL_MODELVIEW);glLoadIdentity();glBindTexture(GL_TEXTURE_2D,atlas);
+    used=0;
+    if(s.hurt>0){color(1,0,0,.24f);quad(0,0,960,544);}
+    if(assist && s.marked)marker(s.mark,false);
+    if(assist)for(auto& a:s.actors)if(a.hp && a.hostile() && (a.assassin || mission::distance(a.pos,mission::eye())<850)){
+        auto p=a.pos;p.y+=61;marker(p,true);
+    }
+    if(zoom>2){
+        if(scope.m_pRenderData){
+            if(used)flush();
+            glBindTexture(GL_TEXTURE_2D,static_cast<MRTexture*>(scope.m_pRenderData)->m_Id);
+            used=0;color(1,1,1,1);quad(117,0,726,544,0,0,512,256);flush();
+            glBindTexture(GL_TEXTURE_2D,atlas);used=0;
+        }
+        color(0,0,0,1);quad(0,0,117,544);quad(843,0,117,544);
+        // PlayerStats::DrawScope, default 4:3 mask and type 1 posts.
+        quad(217,270,241,4);quad(502,270,241,4);quad(478,28,4,222);quad(478,294,4,222);
+        quad(458,272,44,1);quad(480,250,1,44);
+        color(140.f/255,128.f/255,20.f/255,1);
+        quad(217,271,240,2);quad(503,271,240,2);quad(479,28,2,221);quad(479,295,2,221);
+    }else{
+        float gap=int(5+3*s.spread);
+        color(1,1,1,1);
+        quad(480-2*gap,271,gap,2);quad(480+gap,271,gap,2);
+        quad(479,272-2*gap,2,gap);quad(479,272+gap,2,gap);
+        // HUDLayout0, with 640x480 offsets anchored to widescreen edges.
+        color(0,0,0,.52f);quad(18,505,116,16);
+        color(1,1,1,.65f);quad(19,506,s.health*1.13f,14,16.5f,.5f,2,11);
+        color(1,1,1,1);quad(833,492,27,27,32,0,24,24);
+        char ammo[32];
+        snprintf(ammo,sizeof(ammo),"%d/%d",s.ammo[s.gun],s.reserve[s.gun]);
+        color(0,0,0,1);label(864,494,ammo);
+        color(.94f,.94f,.5f,1);label(863,493,ammo);
+        if(s.reload>0)label(840,465,"Reload");
+        if(s.goal && (s.time<4 || assist)){
+            color(0,0,0,1);label(26,24,script::label(s.goal));
+            color(1,1,1,1);label(25,23,script::label(s.goal));
+        }
+        const char* hint=*s.hint?s.hint:s.marked?"Circle   Travel assist":"";
+        color(0,0,0,1);label(405,497,hint);
+        color(1,1,1,1);label(404,496,hint);
+    }
+    if(s.failed || s.exit){
+        color(.02f,.03f,.05f,.9f);quad(280,235,400,74);
+        color(1,.83f,.3f,1);
+        label(323,259,s.failed?"MISSION FAILED    X Retry":s.scene==4?"END OF PROTOTYPE":"X    NEXT SCENE");
+    }
+    flush();glDisable(GL_BLEND);glColor4f(1,1,1,1);
+}
+}
+namespace play {
+// Optional regression replay. Use the same input paths as manual play.
+static bool regression;
+static void record(const char* event){
+    FILE* f=fopen("ux0:data/NOLF10001/replay.log","a");
+    if(f){
+        auto& s=mission::s;
+        fprintf(f,"%s scene=%d phase=%d objective=%d kills=%d disarmed=%d rescues=%d hp=%d gl=%x\n",
+            event,s.scene,s.phase,s.goal,s.kills,s.disarmed,s.rescues,s.health,unsigned(glGetError()));
+        fclose(f);
+    }
+}
+static void control(unsigned& buttons,unsigned& press,float& dt){
+    auto& s=mission::s;
+    static int stage=-1;
+    int id=s.scene*100+s.phase;
+    if(id!=stage){record("phase");stage=id;}
+    buttons=press=0;dt=1.f/60;
+    if(s.failed || s.exit){
+        record(s.failed?"failed":"exit");
+        if(s.failed || s.scene==4)regression=false;
+        else press=SCE_CTRL_CROSS;
+        return;
+    }
+    if(s.marked){
+        if(!*s.hint)press=SCE_CTRL_CIRCLE;
+        else press=SCE_CTRL_CROSS;
+    }
+    if(s.cooldown>0)return;
+    for(auto& a:s.actors){
+        if(!a.hp)continue;
+        if(!(a.assassin && a.timer<7.7f) &&
+           !(s.scene==2 && s.disarmed==8 && s.marked && mission::distance(s.mark,a.pos)<1))continue;
+        if(!a.assassin && mission::distance(mission::eye(),s.mark)>210)return;
+        auto eye=mission::eye();
+        float x=a.pos.x-eye.x,z=a.pos.z-eye.z;
+        camera[3]=atan2f(x,z);tilt=atan2f(a.pos.y+26-eye.y,hypotf(x,z));
+        buttons=SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER;
+        press=0;
+        return;
+    }
+}
+}

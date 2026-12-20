@@ -6,7 +6,8 @@ static constexpr unsigned levelCount=sizeof(levels)/sizeof(levels[0]);
 static bool tour;
 static unsigned tourFrame;
 static walk::Collision map;
-static bool walking;
+static bool walking,hasCollision;
+static float zoom=1;
 static bool replay;
 static unsigned tick;
 struct Batch {
@@ -15,40 +16,70 @@ struct Batch {
     Vertex* verts;
     uint16_t* indices;
     unsigned count;
+    bool cutout;
 };
-static Batch batches[256];
+static Batch batches[384];
+static GLuint lightmap;
+static unsigned skyCount;
+static bool read_atlas(FILE* f,unsigned n){
+    unsigned w,h;
+    if(!fread(&skyCount,4,1,f)||skyCount>=n||skyCount>6||
+       !fread(&w,4,1,f)||!fread(&h,4,1,f)||(w!=1024 && w!=2048)||h!=1024)return false;
+    auto pixels=malloc(w*h*4);
+    if(!pixels)return false;
+    bool ok=fread(pixels,4,w*h,f)==w*h;
+    if(ok){
+        glGenTextures(1,&lightmap);
+        glBindTexture(GL_TEXTURE_2D,lightmap);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        ok=glGetError()==GL_NO_ERROR;
+    }
+    free(pixels);
+    return ok;
+}
 static unsigned batchCount;
 static float camera[4],tilt;
 static bool load_world() {
     char path[80];
-    snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.bin",levels[level]);
-    FILE* f=fopen(path,"rb");
+    snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.lit",levels[level]);
+    FILE* f=level<4?fopen(path,"rb"):nullptr;
+    bool lit=f!=nullptr;
+    if(!lit){
+        snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.bin",levels[level]);
+        f=fopen(path,"rb");
+    }
+    unsigned stride=lit?32:24;
     walking=replay=false;
     tilt=0;
     if (!f) return false;
     FILE* rez=fopen("ux0:data/NOLF10001/NOLF.REZ","rb");
     FILE* rez2=fopen("ux0:data/NOLF10001/NOLF2.REZ","rb");
     unsigned magic,n;
-    bool ok=rez && fread(&magic,4,1,f)==1 && magic==0x31544144 &&
-        fread(camera,4,4,f)==4 && fread(&n,4,1,f)==1 && n>0 && n<=256;
+    bool ok=rez && fread(&magic,4,1,f)==1 && magic==(lit?0x32544144u:0x31544144u) &&
+        fread(camera,4,4,f)==4 && fread(&n,4,1,f)==1 && n>0 && n<=384 && (!lit || read_atlas(f,n));
     for (unsigned i=0;ok && i<n;++i) {
         char name[32];
         nolf::Range r;
         unsigned nv,ni;
-        if (fread(name,1,32,f)!=32 || (strncmp(name,"NOLF.REZ",32) && strncmp(name,"NOLF2.REZ",32)) ||
+        if (fread(name,1,32,f)!=32 || (strncmp(name,"NOLF.REZ",32) && strncmp(name,"NOLF2.REZ",32) && strncmp(name,"inline",32)) ||
             fread(&r,8,1,f)!=1 || fread(&nv,4,1,f)!=1 || fread(&ni,4,1,f)!=1 ||
-            !nv || nv>65535 || !ni || ni>196605 || ni%3) {ok=false;break;}
+            !(nv&0x7fffffffu) || (nv&0x7fffffffu)>65535 || !ni || ni>196605 || ni%3) {ok=false;break;}
         auto& b=batches[i];
-        b.verts=(Vertex*)malloc(nv*sizeof(Vertex));
+        b.cutout=lit && (nv>>31);nv&=0x7fffffff;
+        b.verts=(Vertex*)malloc(nv*stride);
         b.indices=(uint16_t*)malloc(ni*2);
         b.count=ni;
-        ok=b.verts && b.indices && fread(b.verts,sizeof(Vertex),nv,f)==nv &&
-            fread(b.indices,2,ni,f)==ni && (name[4]=='2' ? rez2 && load(rez2,r,b.tex) : load(rez,r,b.tex));
+        ok=b.verts && b.indices && fread(b.verts,stride,nv,f)==nv &&
+            fread(b.indices,2,ni,f)==ni;
+        if(ok && !strcmp(name,"inline"))ok=lit && ftell(f)==long(r.pos) && load(f,r,b.tex) && !fseek(f,r.pos+r.size,SEEK_SET);
+        else if(ok)ok=name[4]=='2' ? rez2 && load(rez2,r,b.tex) : load(rez,r,b.tex);
         for (unsigned k=0;ok && k<ni;k++) ok=b.indices[k]<nv;
         if (ok) {
             glGenBuffers(2,b.buffers);
             glBindBuffer(GL_ARRAY_BUFFER,b.buffers[0]);
-            glBufferData(GL_ARRAY_BUFFER,nv*sizeof(Vertex),b.verts,GL_STATIC_DRAW);
+            glBufferData(GL_ARRAY_BUFFER,nv*stride,b.verts,GL_STATIC_DRAW);
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,b.buffers[1]);
             glBufferData(GL_ELEMENT_ARRAY_BUFFER,ni*2,b.indices,GL_STATIC_DRAW);
             glBindBuffer(GL_ARRAY_BUFFER,0);
@@ -64,7 +95,8 @@ static bool load_world() {
     if (ok) {
         snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.col",levels[level]);
         FILE* col=fopen(path,"rb");
-        walking=col && map.load(col) && map.spawn(camera);
+        hasCollision=col && map.load(col);
+        walking=hasCollision && map.spawn(camera);
         if (col) fclose(col);
         FILE* test=fopen("ux0:data/NOLF10001/walk.flag","rb");
         replay=test && walking && level==0;
@@ -88,6 +120,8 @@ static void free_world() {
         free(b.indices);
         b={};
     }
+    if(lightmap)glDeleteTextures(1,&lightmap);
+    lightmap=0;skyCount=0;
     batchCount=0;
 }
 static float axis(int value) {
@@ -109,8 +143,8 @@ static void draw_world(unsigned buttons,int lx,int ly,int rx,int ry,float dt) {
         ++tick;
     }
     float& yaw=camera[3];
-    yaw+=axis(rx)*dt*2.5f;
-    tilt=fmaxf(-1.5f,fminf(1.5f,tilt-axis(ry)*dt*2));
+    yaw+=axis(rx)*dt*2.5f/zoom;
+    tilt=fmaxf(-1.5f,fminf(1.5f,tilt-axis(ry)*dt*2/zoom));
     float speed=dt*240;
     float dx=speed*(axis(lx)*cosf(yaw)-axis(ly)*sinf(yaw));
     float dz=-speed*(axis(lx)*sinf(yaw)+axis(ly)*cosf(yaw));
@@ -127,29 +161,56 @@ static void draw_world(unsigned buttons,int lx,int ly,int rx,int ry,float dt) {
     rd_Clear(RD_CLEAR_COLOR|RD_CLEAR_DEPTH);
     rd_MatrixMode(RD_PROJECTION);
     rd_LoadIdentity();
-    glFrustumf(-2,2,-1.133333f,1.133333f,2,12000);
+    glFrustumf(-2.64706f/zoom,2.64706f/zoom,-1.61957f/zoom,1.61957f/zoom,2,12000);
     rd_MatrixMode(RD_MODELVIEW);
     rd_LoadIdentity();
     glRotatef(-tilt*57.29578f,1,0,0);
     glScalef(1,1,-1);
     glRotatef(-yaw*57.29578f,0,1,0);
-    glTranslatef(-camera[0],-camera[1]-25,-camera[2]);
+    unsigned stride=lightmap?32:24;
+    if(lightmap)glAlphaFunc(GL_GREATER,.45f);
+    if(skyCount)glDisable(GL_DEPTH_TEST);
     rd_Enable(RD_TEXTURE_2D);
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_COLOR_ARRAY);
     glEnableClientState(GL_TEXTURE_COORD_ARRAY);
     for (unsigned i=0;i<batchCount;++i) {
+        if(i==skyCount){
+            glEnable(GL_DEPTH_TEST);
+            glTranslatef(-camera[0],-camera[1]-25,-camera[2]);
+            if(lightmap){
+                glActiveTexture(GL_TEXTURE1);glEnable(GL_TEXTURE_2D);
+                glBindTexture(GL_TEXTURE_2D,lightmap);
+                glTexEnvi(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_MODULATE);
+                glActiveTexture(GL_TEXTURE0);
+                glClientActiveTexture(GL_TEXTURE1);
+                glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+                glClientActiveTexture(GL_TEXTURE0);
+            }
+        }
         const auto& b=batches[i];
+        if(b.cutout)glEnable(GL_ALPHA_TEST);
         rd_BindTexture(static_cast<MRTexture*>(b.tex.m_pRenderData)->m_Id);
         glBindBuffer(GL_ARRAY_BUFFER,b.buffers[0]);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,b.buffers[1]);
-        glVertexPointer(3,GL_FLOAT,sizeof(Vertex),nullptr);
-        glColorPointer(4,GL_UNSIGNED_BYTE,sizeof(Vertex),(void*)12);
-        glTexCoordPointer(2,GL_FLOAT,sizeof(Vertex),(void*)16);
+        glVertexPointer(3,GL_FLOAT,stride,nullptr);
+        glColorPointer(4,GL_UNSIGNED_BYTE,stride,(void*)12);
+        glTexCoordPointer(2,GL_FLOAT,stride,(void*)16);
+        if(lightmap && i>=skyCount){
+            glClientActiveTexture(GL_TEXTURE1);
+            glTexCoordPointer(2,GL_FLOAT,stride,(void*)24);
+            glClientActiveTexture(GL_TEXTURE0);
+        }
         glDrawElements(GL_TRIANGLES,b.count,GL_UNSIGNED_SHORT,nullptr);
+        if(b.cutout)glDisable(GL_ALPHA_TEST);
     }
     glBindBuffer(GL_ARRAY_BUFFER,0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
+    if(lightmap){
+        glDisable(GL_ALPHA_TEST);
+        glClientActiveTexture(GL_TEXTURE1);glDisableClientState(GL_TEXTURE_COORD_ARRAY);glClientActiveTexture(GL_TEXTURE0);
+        glActiveTexture(GL_TEXTURE1);glDisable(GL_TEXTURE_2D);glActiveTexture(GL_TEXTURE0);
+    }
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
     glDisableClientState(GL_COLOR_ARRAY);
     glDisableClientState(GL_VERTEX_ARRAY);

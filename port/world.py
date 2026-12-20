@@ -5,7 +5,7 @@ import io
 import sys
 import rez
 
-def bsp(data,name):
+def bsp(data,name,lighting=None):
     tag=struct.pack('<H',len(name))+name
     pos=data.index(tag)+len(tag)
     src=io.BytesIO(data)
@@ -28,7 +28,8 @@ def bsp(data,name):
             for j in range(k):
                 skip(get('HH')[1])
         skip(4*get('I')[0]+4)
-    skip(planes*16)
+    normals=[get("4f")[:3] for _ in range(planes)]
+    surface_planes=[]
     mats=[]
     for i in range(surfs):
         params=get('9f')
@@ -38,14 +39,16 @@ def bsp(data,name):
             for j in range(2):skip(get('H')[0])
         skip(2)
         assert plane<planes and tex<num,(i,plane,tex,src.tell())
+        surface_planes.append(normals[plane])
         mats.append((names[tex].decode('latin1').upper().replace('\\','/'),params,flags))
     faces=[]
     for j,(n,m) in enumerate(counts):
-        skip(16)
+        lm=get("3fHH")
         skip(get('H')[0]*4)
         mat,=get('I')
         assert mat<surfs,(j,mat,src.tell())
         corners=[get('HBBB') for i in range(n+m)]
+        if lighting is not None:lighting.append((lm,surface_planes[mat]))
         faces.append((mats[mat],corners[:n]))
     skip(nodes*14)
     for i in range(chunks):skip(get('H')[0]+30)

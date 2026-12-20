@@ -17,3 +17,25 @@ server = src.parents[1]/"engine/server"
 stream = (server/"basestream.cpp").read_text().replace('#include "servermgr.h"', '#include "ltcodes.h"')
 stream = stream.replace('if (nLen == 0)\n\t{\n\t\tpStr[0] = 0;', 'if (nLen == 0)\n\t{\n\t\tif (maxBytes) pStr[0] = 0;')
 (out/"stream.cpp").write_text(stream)
+# Keep the original command scheduler, tokenizer and objective list.
+game=src.parents[1]/'game'
+console=(server/'console.cpp').read_text()
+tokens=console[console.index('#define PARSE_DONE'):console.index('\n}',console.index('int parse_Command('))+2]
+next_cmd=console[console.index('int CommandParser::Next()'):console.index('\n}',console.index('int CommandParser::Next()'))+2]
+cmd=(game/'ObjectDLL/CommandMgr.cpp').read_text()
+cmd=cmd[cmd.index('CCommandMgr* g_pCmdMgr'):cmd.index('void CCommandMgr::Save(')]
+cmd=cmd.replace('vsprintf(pMsg, msg, marker)','vsnprintf(pMsg, sizeof(pMsg), msg, marker)')
+(out/'commands.inc').write_text(tokens+'\n'+next_cmd.replace('CommandParser::','ConParse::').replace('m_ArgPointers','m_Args')+'\n'+cmd)
+objs=(game/'Shared/Objectives.h').read_text()
+(out/'objectives.inc').write_text(objs[objs.index('#define MAX_OBJECTIVES'):objs.index('    inline void Save')]+objs[objs.index('    uint32  dwObjectives'):objs.rindex('#endif')])
+import re
+rc=(game/'ClientRes/ClientRes.rc').read_text(encoding='latin1')
+(out/'labels.inc').write_text(''.join(f'case {id}: return "{text}";\n' for id,text in re.findall(r'IDS_MISSION_OBJ_(50[01]\d)\s+"([^"]+)"',rc)))
+weapon=(game/'Shared/WeaponMgr.cpp').read_text()
+header=(game/'Shared/WeaponMgr.h').read_text()
+path=header[header.index('struct WeaponPath'):header.index('\n};',header.index('struct WeaponPath'))+3]
+a=weapon.index('void CWeaponMgr::CalculateWeaponPath')
+(out/'weapon.inc').write_text(path+'\n'+weapon[a:weapon.index('\n}',a)+2])
+states=(game/'ObjectDLL/AIHumanState.cpp').read_text()
+a=states.index('void CAIHumanStateAssassinate::Update()')
+(out/'assassinate.inc').write_text(states[a:states.index('\n}',a)+2])

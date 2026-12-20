@@ -1,0 +1,70 @@
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <strings.h>
+#include <cctype>
+#include <cstdarg>
+#include <cstdint>
+#include "commands.hpp"
+
+#define LTNULL nullptr
+#define TRUE 1
+#define LTTRUE 1
+#define LTFALSE 0
+#define LT_OK 0
+#define NOLFSRC_MODERN
+#define _stricmp strcasecmp
+using LTBOOL=int;
+using LTFLOAT=float;
+using uint32=uint32_t;
+using HMESSAGEREAD=void*;
+using HMESSAGEWRITE=void*;
+
+struct ConParse {
+    char *m_Args[30];
+    int m_nArgs;
+    char* m_pPos;
+    char m_ArgBuffer[30*257+1];
+    void Init(char* text){m_pPos=text;}
+    int Next();
+};
+struct Service {
+    float delta;
+    float GetFrameTime(){return delta;}
+    Service* Common(){return this;}
+    int Parse(ConParse* p){return p->Next()?0:1;}
+    void CPrint(const char* fmt,...){
+        va_list args;
+        va_start(args,fmt);
+        vfprintf(stderr,fmt,args);
+        va_end(args);
+    }
+};
+static Service server;
+static Service* g_pLTServer=&server;
+static void SendTriggerMsgToObjects(void*,const char* name,const char* msg){script::receive(name,msg);}
+static int GetRandom(int a,int b){return b<=a?a:a+rand()%(b-a+1);}
+static float GetRandom(float a,float b){return a+(b-a)*float(rand())/float(RAND_MAX);}
+#include "CommandMgr.h"
+#include "commands.inc"
+#include "objectives.inc"
+namespace script {
+static CCommandMgr mgr;
+static ObjectivesList active,completed;
+void reset(){mgr.Clear();active.Clear();completed.Clear();}
+void run(const char* cmd){if (strlen(cmd)<7680) mgr.Process(cmd);}
+void update(float dt){server.delta=dt;mgr.Update();}
+void objective(const char* action,int id){
+    if (!strcasecmp(action,"add")) active.Add(id);
+    if (!strcasecmp(action,"completed")) completed.Add(id);
+    if (strcasecmp(action,"add")) active.Remove(id);
+}
+bool has(int id){int i;return active.Have(id,i);}
+bool done(int id){int i;return completed.Have(id,i);}
+const char* label(int id){
+    switch(id){
+#include "labels.inc"
+    default:return "";
+    }
+}
+}

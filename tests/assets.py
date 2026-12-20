@@ -1,0 +1,68 @@
+"""Check the actual deployment files, including all lightmap UVs and ABC poses."""
+from pathlib import Path
+import struct
+import numpy as np
+
+root=Path("build/data/NOLF10001")
+
+
+def fields(f,fmt):
+    return struct.unpack('<'+fmt,f.read(struct.calcsize('<'+fmt)))
+
+
+def scene(n):
+    path=root/f'M01S0{n}.lit'
+    with path.open('rb') as f:
+        magic,count,sky,width,height=fields(f,'4s16x4I')
+        assert magic==b'DAT2' and 0<sky<count<=384
+        assert width in (1024,2048) and height==1024
+        f.seek(width*height*4,1)
+        foliage=0
+        for i in range(count):
+            name,offset,size,nv,ni=fields(f,'32s4I')
+            name=name.rstrip(b'\0').decode()
+            foliage+=nv>>31
+            nv&=0x7fffffff
+            assert 0<nv<=65535 and 0<ni<=196605 and not ni%3
+            data=np.fromfile(f,'<f4',nv*8).reshape(nv,8)
+            assert np.isfinite(data[:,[0,1,2,4,5,6,7]]).all()
+            assert data[:,6:].min()>=0 and data[:,6:].max()<=1
+            ix=np.fromfile(f,'<u2',ni)
+            assert ix.size==ni and ix.max()<nv
+            if name=='inline':
+                assert f.tell()==offset and offset+size<=path.stat().st_size
+                f.seek(size,1)
+            else:
+                assert name in ('NOLF.REZ','NOLF2.REZ')
+                assert offset+size<=(root/name).stat().st_size
+        assert not f.read(1) and foliage>0
+        print(path.name,count,'materials',sky,'sky',foliage,'cutouts')
+
+
+def cast():
+    with (root/'poses.bin').open('rb') as f,(root/'cast.bin').open('rb') as mesh:
+        assert f.read(4)==b'ABC3'
+        for i in range(10):
+            nv,a,b=fields(mesh,'3I')
+            assert 0<nv<=4096 and 0<a+b<=8192
+            mesh.seek(24*nv,1)
+            assert max(fields(mesh,f'{a+b}H'))<nv
+            for _ in range(2 if i<8 else 1):
+                size,=fields(mesh,'I')
+                assert size>164 and fields(mesh,'Ii')==(0,-5)
+                mesh.seek(size-8,1)
+            assert fields(f,'I')==(nv,)
+            for _ in range(3):
+                n,=fields(f,'I')
+                times=fields(f,f'{n}I')
+                assert 2<=n<=512 and times[0]==0 and times[-1]>0 and tuple(sorted(times))==times
+                poses=np.fromfile(f,'<f4',3*n*nv)
+                assert len(poses)==3*n*nv and np.isfinite(poses).all()
+                assert np.abs(poses).max()<256
+        assert not f.read(1) and not mesh.read(1)
+        print('10 meshes, 30 clips verified')
+
+
+if __name__=='__main__':
+    for i in range(1,5):scene(i)
+    cast()

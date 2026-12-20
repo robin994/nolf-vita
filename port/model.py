@@ -5,7 +5,7 @@ import struct
 import io
 
 
-def convert(data):
+def convert(data,skin_weights=None,selected=0):
     src = io.BytesIO(data)
 
     def read(fmt):
@@ -37,7 +37,8 @@ def convert(data):
         skin,_,_,_,skip=read('HffIH')
         src.seek(skip*4,1)
         name=string()
-        for vertices,indices in lods:
+        for level,(vertices,indices) in enumerate(lods):
+            bones=[]
             triangles=read('I')[0]
             if triangles>65535:
                 raise ValueError('Too many triangles')
@@ -50,7 +51,10 @@ def convert(data):
             for _ in range(n):
                 nw,replacement=read('HH')
                 weights+=nw
-                src.seek(nw*20,1)
+                if skin_weights is not None and level==selected:
+                    bones.append([read('I4f') for _ in range(nw)])
+                else:
+                    src.seek(nw*20,1)
                 x,y,z,nx,ny,nz=read('6f')
                 if not all(math.isfinite(v) for v in (x,y,z,nx,ny,nz)):
                     raise ValueError((src.tell(),x,y,z,nx,ny,nz))
@@ -63,6 +67,7 @@ def convert(data):
                     raise ValueError(f'Bad triangle index in {name}')
                 key=(u,v,index)
                 if key not in remap:
+                    if bones:skin_weights.append(bones[index])
                     remap[key]=len(vertices)
                     vertices.append(points[index]+struct.pack('<ff',u,v))
                 indices[skin].append(remap[key])
