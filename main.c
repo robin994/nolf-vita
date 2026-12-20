@@ -87,3 +87,14 @@ int main(void) {
     return 0;
 #endif
 }
+
+// Keep GXM page-aligned resources on separate 16 KiB host pages.
+// The original pointer still belongs to vitaGL and uses its normal free path.
+void *__real_gpu_alloc_mapped_aligned_for_gpu(uint32_t alignment, uint32_t size);
+void *__wrap_gpu_alloc_mapped_aligned_for_gpu(uint32_t alignment, uint32_t size) {
+    if (alignment == 4096 && size <= UINT32_MAX-16383) {
+        alignment = 16384;
+        size = (size + 16383u) & ~16383u;
+    }
+    return __real_gpu_alloc_mapped_aligned_for_gpu(alignment, size);
+}

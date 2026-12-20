@@ -13,6 +13,7 @@ static unsigned tick;
 struct Batch {
     GLuint buffers[2];
     SharedTexture tex;
+    MRTexture* material;
     Vertex* verts;
     uint16_t* indices;
     unsigned count;
@@ -20,13 +21,79 @@ struct Batch {
     unsigned door;
 };
 static Batch batches[384];
-static GLuint lightmap;
+static GLuint lightmap,atlases[4];
+struct Material {
+    unsigned archive,offset,size;
+    SharedTexture tex;
+};
+static Material materials[1024];
+static unsigned materialCount;
+static void release_materials(){
+    for(unsigned i=0;i<materialCount;++i){
+        api.UnbindTexture(&materials[i].tex);
+        materials[i]={};
+    }
+    materialCount=0;
+    glDeleteTextures(4,atlases);
+    for(auto& id:atlases)id=0;
+}
+// M01 shares texture ranges across doors, props, retries and scene changes.
+// Retain one handle per archive entry, including embedded scene-local textures.
+static bool bind_material(Batch& b,FILE* file,unsigned archive,nolf::Range r,bool lit){
+    SharedTexture* tex=&b.tex;
+    if(lit){
+        for(unsigned j=0;j<materialCount;++j){
+            auto& m=materials[j];
+            if(m.archive==archive && m.offset==r.pos && m.size==r.size){
+                b.material=static_cast<MRTexture*>(m.tex.m_pRenderData);
+                return b.material!=nullptr;
+            }
+        }
+        if(materialCount>=1024)return false;
+        auto& m=materials[materialCount++];
+        m.archive=archive;m.offset=r.pos;m.size=r.size;
+        tex=&m.tex;
+    }
+    if(!load(file,r,*tex))return false;
+    b.material=static_cast<MRTexture*>(tex->m_pRenderData);
+    return true;
+}
 static unsigned skyCount;
+// Upload the next scene's lighting separately from the material draws.
+// The black loading frame samples one texel, so staging has finished
+// before the first full scene binds the atlas on texture unit 1.
+static void stage_atlas(){
+    static const Vertex quad[]={
+        {{-1,-1,0},{0,0,0,255},{0,0}},
+        {{ 3,-1,0},{0,0,0,255},{0,0}},
+        {{-1, 3,0},{0,0,0,255},{0,0}}
+    };
+    glActiveTexture(GL_TEXTURE0);glClientActiveTexture(GL_TEXTURE0);
+    glEnable(GL_TEXTURE_2D);glDisable(GL_DEPTH_TEST);
+    glMatrixMode(GL_PROJECTION);glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);glLoadIdentity();
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_COLOR_ARRAY);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glVertexPointer(3,GL_FLOAT,sizeof(Vertex),quad->xyz);
+    glColorPointer(4,GL_UNSIGNED_BYTE,sizeof(Vertex),quad->rgba);
+    glTexCoordPointer(2,GL_FLOAT,sizeof(Vertex),quad->uv);
+    glDrawArrays(GL_TRIANGLES,0,3);
+    glDisableClientState(GL_VERTEX_ARRAY);
+    glDisableClientState(GL_COLOR_ARRAY);
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    api.SwapBuffers(0);
+    glFinish();
+}
 static bool read_atlas(FILE* f,unsigned n){
     unsigned w,h;
     if(!fread(&skyCount,4,1,f)||skyCount>=n||skyCount>6||
        !fread(&w,4,1,f)||!fread(&h,4,1,f)||(w!=1024 && w!=2048)||h!=1024)return false;
-    auto pixels=malloc(w*h*4);
+    if(atlases[level]){
+        lightmap=atlases[level];
+        return !fseek(f,w*h*4,SEEK_CUR);
+    }
+    auto pixels=static_cast<uint8_t*>(malloc(w*h*4));
     if(!pixels)return false;
     bool ok=fread(pixels,4,w*h,f)==w*h;
     if(ok){
@@ -35,7 +102,10 @@ static bool read_atlas(FILE* f,unsigned n){
         glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        if(level)stage_atlas();
         ok=glGetError()==GL_NO_ERROR;
+        if(ok)atlases[level]=lightmap;
+        else glDeleteTextures(1,&lightmap);
     }
     free(pixels);
     return ok;
@@ -47,6 +117,7 @@ static bool load_world() {
     snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.lit",levels[level]);
     FILE* f=level<4?fopen(path,"rb"):nullptr;
     bool lit=f!=nullptr;
+    if(!lit && materialCount)release_materials();
     if(!lit){
         snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.bin",levels[level]);
         f=fopen(path,"rb");
@@ -74,8 +145,8 @@ static bool load_world() {
         b.count=ni;
         ok=b.verts && b.indices && fread(b.verts,stride,nv,f)==nv &&
             fread(b.indices,2,ni,f)==ni;
-        if(ok && !strcmp(name,"inline"))ok=lit && ftell(f)==long(r.pos) && load(f,r,b.tex) && !fseek(f,r.pos+r.size,SEEK_SET);
-        else if(ok)ok=name[4]=='2' ? rez2 && load(rez2,r,b.tex) : load(rez,r,b.tex);
+        if(ok && !strcmp(name,"inline"))ok=lit && ftell(f)==long(r.pos) && bind_material(b,f,level+2,r,lit) && !fseek(f,r.pos+r.size,SEEK_SET);
+        else if(ok)ok=name[4]=='2' ? rez2 && bind_material(b,rez2,1,r,lit) : bind_material(b,rez,0,r,lit);
         for (unsigned k=0;ok && k<ni;k++) ok=b.indices[k]<nv;
         if (ok) {
             glGenBuffers(2,b.buffers);
@@ -121,13 +192,14 @@ static void free_world() {
         free(b.indices);
         b={};
     }
-    if(lightmap)glDeleteTextures(1,&lightmap);
+
     lightmap=0;skyCount=0;
     batchCount=0;
 }
 static float axis(int value) {
     return value>20 ? (value-20)/107.f : value< -20 ? (value+20)/108.f : 0;
 }
+static void render_world();
 static void draw_world(unsigned buttons,int lx,int ly,int rx,int ry,float dt) {
     if (replay && tick<180) {
         dt=1.f/60;
@@ -158,6 +230,10 @@ static void draw_world(unsigned buttons,int lx,int ly,int rx,int ry,float dt) {
         if (buttons&SCE_CTRL_RTRIGGER) camera[1]+=speed;
         if (buttons&SCE_CTRL_LTRIGGER) camera[1]-=speed;
     }
+    render_world();
+}
+static void render_world(){
+    float yaw=camera[3];
     rd_Enable(RD_DEPTH_TEST);
     rd_ClearColor(.25f,.42f,.66f,1);
     rd_Clear(RD_CLEAR_COLOR|RD_CLEAR_DEPTH);
@@ -201,7 +277,7 @@ static void draw_world(unsigned buttons,int lx,int ly,int rx,int ry,float dt) {
             glTranslatef(-p.x,-p.y,-p.z);
         }
         if(b.cutout)glEnable(GL_ALPHA_TEST);
-        rd_BindTexture(static_cast<MRTexture*>(b.tex.m_pRenderData)->m_Id);
+        rd_BindTexture(b.material->m_Id);
         glBindBuffer(GL_ARRAY_BUFFER,b.buffers[0]);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,b.buffers[1]);
         glVertexPointer(3,GL_FLOAT,stride,nullptr);

@@ -7,6 +7,7 @@
 
 namespace walk {
 
+float verticalMove(float& vy,float dt,bool swimming);
 struct Triangle {Point a,b,c;};
 static_assert(sizeof(Triangle)==36);
 class Collision {
@@ -181,8 +182,7 @@ public:
             if(dx)tryAxis(p[0]+dx/n,p[2]);
             if(dz)tryAxis(p[0],p[2]+dz/n);
             if(!body.airborne)continue;
-            if(!body.swimming)body.vy=std::max(-900.f,body.vy-1320*step);
-            float next=p[1]+body.vy*step;
+            float next=p[1]+verticalMove(body.vy,step,body.swimming);
             if(clearColumn(p[0],p[2],next)){p[1]=next;continue;}
             if(body.vy<=0){
                 float y=p[1];

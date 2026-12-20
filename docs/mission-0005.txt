@@ -1,0 +1,50 @@
+NOLF10001 00.05 | Vita3K | 2026-12-20
+Release, solo avvio con controller abilitato
+walk=1 test=0 groups=203
+renderer=PS Vita version=3421 archive=1 model=1 world=1 texture_bytes=26291904 gl_error=0
+M01S01 active=1 ground=1 actors=6 objective=1 nav=1 gl=0
+VPK release, verifica a 4 e a 16 aggiornamenti per immagine
+efcc2734b7f23fe0d25deda43c1a5d9a6a271400a12c2dacf7d0893ef2d7dd3a  build/release/NOLF10001.vpk
+VPK ATTRIBUTE2=12
+d3c250cdae677313c52408c3c1b810409a9e34e27b39b5913f625e86d152686b  build/verify/NOLF10001.vpk
+VPK ATTRIBUTE2=12
+bf2e5822d50381445796e6643850f975832b50db5c9afd0f09f6bdf64684749a  build/verify005-16.vpk
+VPK ATTRIBUTE2=12
+SHA256 dei registri completi e degli input
+aa4c3515de09a8b029287b69ffa5c67d0fbd8536a481ce54b848e21a95b8dc0c  build/stage005-events.log
+aa4c3515de09a8b029287b69ffa5c67d0fbd8536a481ce54b848e21a95b8dc0c  build/repeat005-events.log
+08215f3acda26701f534b212f9911aa1d83d434e14675a29761ed8896607f763  build/m01-1.inputs
+529ed03c286bd61269bca5c699775c57b45650d704511987f75c6c5c8720766c  build/m01-2.inputs
+ae32e6b5181af4c7e157105fc01aa133ec3c68cff106b012695c3aede9cd14df  build/m01-3.inputs
+aa724af68ad28d9fe0eb8e216544d50bb6304fcc849e5f1c072b7f06e7e97af2  build/m01-4.inputs
+stage005 = 16, repeat005 = 4, full004 = 1 (versione precedente senza grafo IA)
+stage005
+M01 verified [6706, 9091, 4977, 11129] 31903 actions
+repeat005
+M01 verified [6706, 9091, 4977, 11129] 31903 actions
+full004
+M01 verified [6706, 9091, 4977, 11129] 31903 actions
+Occorrenze di EXC_BAD_ACCESS
+build/manual005.log:0
+build/stage005.log:0
+build/repeat005.log:0
+build/full004.log:0
+00.05 | Navigazione e passaggi in Vita3K
+M01S01 active=1 ground=1 actors=6 objective=1 nav=1 gl=0
+M01S02 active=1 ground=1 actors=0 objective=0 nav=1 gl=0
+M01S03 active=1 ground=1 actors=28 objective=0 nav=1 gl=0
+M01S04 active=1 ground=1 actors=38 objective=0 nav=1 gl=0
+M01S01 begin actions=0 pos=688.0,301.0,-240.0 phase=0 goal=0 health=100 kills=0 disarmed=0 rescued=0 searches=0 routes=0 exit=0 failed=0 gl=0
+M01S01 passed actions=6706 pos=2304.0,45.0,-1264.0 phase=5 goal=0 health=100 kills=13 disarmed=0 rescued=0 searches=0 routes=0 exit=1 failed=0 gl=0
+M01S02 begin actions=0 pos=4902.0,-1747.0,4799.0 phase=0 goal=0 health=100 kills=0 disarmed=0 rescued=0 searches=0 routes=0 exit=0 failed=0 gl=0
+M01S02 passed actions=9091 pos=198.0,-1491.0,2176.0 phase=1 goal=0 health=93 kills=21 disarmed=4 rescued=5 searches=2 routes=2 exit=1 failed=0 gl=0
+M01S03 begin actions=0 pos=224.0,269.0,-352.0 phase=0 goal=0 health=100 kills=0 disarmed=0 rescued=0 searches=0 routes=0 exit=0 failed=0 gl=0
+M01S03 passed actions=4977 pos=2848.0,-147.0,-2592.0 phase=1 goal=0 health=100 kills=17 disarmed=0 rescued=0 searches=0 routes=0 exit=1 failed=0 gl=0
+M01S04 begin actions=0 pos=-14208.0,555.7,-23424.0 phase=0 goal=0 health=100 kills=0 disarmed=0 rescued=0 searches=0 routes=0 exit=0 failed=0 gl=0
+M01S04 checkpoint actions=7168 pos=-4864.0,-1254.0,-6240.0 phase=1 goal=5014 health=100 kills=0 disarmed=0 rescued=0 searches=0 routes=0 exit=0 failed=0 gl=0
+M01S04 passed actions=11129 pos=3020.0,-595.0,-5344.0 phase=1 goal=0 health=100 kills=14 disarmed=0 rescued=0 searches=0 routes=0 exit=1 failed=0 gl=0
+00.05 | Test host
+M01S01 AI volumes=78 multi-volume routes=18
+M01S02 AI volumes=322 multi-volume routes=285
+M01S03 AI volumes=229 multi-volume routes=192
+M01S04 AI volumes=287 multi-volume routes=232

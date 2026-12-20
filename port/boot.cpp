@@ -8,6 +8,7 @@ namespace play {static void init();static void close();}
 static bool load_model();
 static bool load_world();
 static void free_world();
+static void release_materials();
 static bool world;
 static FILE* logFile;
 bool read_resource(FILE*,nolf::Range,void*);
@@ -92,6 +93,7 @@ extern "C" void shutdown_renderer() {
     if (image.m_pRenderData) api.UnbindTexture(&image);
     for (auto& skin:skins) if (skin.m_pRenderData) api.UnbindTexture(&skin);
     free_world();
+    release_materials();
     play::close();
     api.Term();
 }
@@ -142,6 +144,10 @@ static bool load_model() {
 #include <cmath>
 #include "world.inc"
 #include "play.inc"
+#include "action.hpp"
+#ifdef NOLF_VERIFY
+#include "../tests/verify.inc"
+#endif
 extern "C" void draw_frame(unsigned buttons,int lx,int ly,int rx,int ry) {
     static unsigned old=0,lod=0;
     static bool menu=false,spin=true;
@@ -164,6 +170,9 @@ extern "C" void draw_frame(unsigned buttons,int lx,int ly,int rx,int ry) {
     }
     ++tourFrame;
     bool advance=tour && tourFrame%10==0 && tourFrame/10<levelCount;
+#ifdef NOLF_VERIFY
+    press=verify::complete && !verify::stopped ? SCE_CTRL_CROSS : 0;
+#endif
     bool toggle=press&SCE_CTRL_SELECT;
     if(toggle)play::explore=!play::explore;
     bool resume=play::active && (press&SCE_CTRL_CROSS) && (mission::s.failed || (mission::s.exit && level<3));
@@ -178,19 +187,36 @@ extern "C" void draw_frame(unsigned buttons,int lx,int ly,int rx,int ry) {
         press=0;dt=0;
     }
     if(play::active){
+#ifdef NOLF_VERIFY
+        for(unsigned i=0;i<NOLF_VERIFY_STEPS;++i){
+            verify::run();
+            if(verify::complete || verify::stopped)break;
+        }
+        render_world();
+        play::draw();
+        return;
+#endif
         auto& state=mission::s;
         if(press&SCE_CTRL_RIGHT)play::assist=!play::assist;
         zoom=(buttons&SCE_CTRL_LTRIGGER)?(state.gun?4.f:1.6f):1.f;
         if(state.failed || state.exit)dt=0;
         state.spread=zoom>1 ? 0.f : std::min(1.f,.25f+fabsf(axis(lx))+fabsf(axis(ly)));
-        float kick=state.recoil;
-        tilt+=kick;
-        draw_world(buttons,lx,ly,rx,ry,dt);
-        int shot=mission::frame(dt,tilt,buttons&SCE_CTRL_RTRIGGER,press&SCE_CTRL_SQUARE,press&SCE_CTRL_TRIANGLE,press&SCE_CTRL_CROSS);
+        float yaw=camera[3]+axis(rx)*dt*2.5f/zoom;
+        tilt=std::clamp(tilt-axis(ry)*dt*2/zoom,-1.5f,1.5f);
+        float pitch=std::clamp(tilt+state.recoil,-1.5f,1.5f);
+        mission::Action action{
+            axis(lx)*cosf(yaw)-axis(ly)*sinf(yaw),
+            -axis(lx)*sinf(yaw)-axis(ly)*cosf(yaw),
+            yaw,pitch,buttons&SCE_CTRL_CIRCLE,buttons&SCE_CTRL_LEFT,
+            buttons&SCE_CTRL_RTRIGGER,press&SCE_CTRL_SQUARE,press&SCE_CTRL_CROSS
+        };
+        int shot=mission::simulate(map,camera,dt,action,press&SCE_CTRL_TRIANGLE);
         if(shot>=0)play::sound=shot;
         walking=state.grounded;
+        float view=tilt;tilt=pitch;
+        render_world();
         play::draw();
-        tilt-=kick;
+        tilt=view;
         return;
     }
     if (press&SCE_CTRL_CROSS) menu=!menu;

@@ -1,4 +1,5 @@
 #include "game.hpp"
+#include "navigation.hpp"
 #include <psp2/audioout.h>
 #include <atomic>
 namespace play {
@@ -150,9 +151,13 @@ static void start(){
     active=mission::begin(f,level+1,map,camera);
     fclose(f);
     if(active)walking=mission::s.grounded;
+    snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.nav",levels[level]);
+    f=fopen(path,"rb");
+    bool nav=navigation::load(f,map);
+    if(f)fclose(f);
     f=fopen("ux0:data/NOLF10001/mission.log","a");
     if(f){
-        fprintf(f,"%s active=%d ground=%d actors=%u objective=%d gl=%x\n",levels[level],active,walking,unsigned(mission::s.actors.size()),script::has(5001),unsigned(glGetError()));
+        fprintf(f,"%s active=%d ground=%d actors=%u objective=%d nav=%d gl=%x\n",levels[level],active,walking,unsigned(mission::s.actors.size()),script::has(5001),nav,unsigned(glGetError()));
         fclose(f);
     }
 }

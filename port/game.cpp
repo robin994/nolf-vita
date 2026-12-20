@@ -1,4 +1,5 @@
 #include "game.hpp"
+#include "navigation.hpp"
 #include "weapon.hpp"
 #include <deque>
 #include <cstring>
@@ -52,6 +53,7 @@ Actor* actor(const string& n){
 void add(const string& name,Point p,int model,bool sniper=false){
     if(s.actors.size()>=128)return;
     s.actors.push_back({name,p,p,model,model==3?2:1,sniper?8.f:1.f,0,sniper,{}});
+    s.actors.back().aimSeed=unsigned(s.actors.size())*2654435761u;
 }
 void populate(const string& name,int model){
     if(auto o=findObj(name))add(name,o->h.pos,model);
@@ -229,11 +231,13 @@ struct Follow {
         float d=distance(a.pos,a.goal);
         if(d<1 && !a.path.empty()){a.goal=a.path.back();a.path.pop_back();d=distance(a.pos,a.goal);}
         if(d<1)return;
-        float t=std::min(1.f,dt*(a.assassin?175:75)/d);
+        float horizontal=hypotf(a.goal.x-a.pos.x,a.goal.z-a.pos.z);
+        if(horizontal<.01f){a.pos.y=a.goal.y;return;}
         a.yaw=atan2f(a.goal.x-a.pos.x,a.goal.z-a.pos.z);
-        a.pos.x+=(a.goal.x-a.pos.x)*t;
-        a.pos.y+=(a.goal.y-a.pos.y)*t;
-        a.pos.z+=(a.goal.z-a.pos.z)*t;
+        Point next=advanceHuman(a.pos,a.goal,dt,a.assassin,false);
+        float fraction=std::min(1.f,hypotf(next.x-a.pos.x,next.z-a.pos.z)/horizontal);
+        next.y=a.pos.y+(a.goal.y-a.pos.y)*fraction;
+        if(!world->blocked(next))a.pos=next;
     }
 };
 struct Shot {
@@ -317,18 +321,66 @@ void think(Actor& a,float dt){
     if(!a.hostile())return;
     Point p=eye();
     Point muzzle=a.pos;muzzle.y+=23;
-    if((a.visionCheck-=dt)<=0){
+    bool sample=(a.visionCheck-=dt)<=0;
+    if(sample){
         a.seesPlayer=distance(muzzle,p)<980 && world->visible(muzzle,p);
         a.visionCheck=.15f;
     }
     CAISense sense(a.stimulation);
-    if(!a.seesPlayer){sense.DecreaseStimulation(dt,1);return;}
+    if(a.reload>0 && (a.reload-=dt)<=0)a.rounds=10;
+    if(!a.seesPlayer){
+        sense.DecreaseStimulation(dt,1);
+        if(a.search>0){
+            a.search-=dt;
+            // Pursue the last visible location, never the hidden player's current position.
+            if(!a.searchPlanned){
+                ++s.searches;
+                if(navigation::route(a.pos,a.lastSeen,a.pursuit))++s.routes;
+                std::reverse(a.pursuit.begin(),a.pursuit.end());
+                a.searchPlanned=true;
+            }
+            while(!a.pursuit.empty()){
+                auto& cmd=a.pursuit.back();
+                if(cmd.type==navigation::Step::Move){
+                    if(hypotf(cmd.point.x-a.pos.x,cmd.point.z-a.pos.z)>=6)break;
+                }else if(cmd.type==navigation::Step::Face){
+                    a.yaw=atan2f(cmd.point.x,cmd.point.z);
+                }else{
+                    bool waiting=false;
+                    for(int id:cmd.doors)if(id>=0 && unsigned(id)<world->doors.size()){
+                        auto& door=world->doors[id];
+                        if(door.data.locked || door.range(a.pos)>100){a.search=0;return;}
+                        if(cmd.type==navigation::Step::Open && !door.open && door.data.interactive)
+                            world->request(door,true,a.pos);
+                        waiting|=!door.open || !door.notified;
+                    }
+                    if(waiting)return;
+                }
+                a.pursuit.pop_back();
+            }
+            auto to=a.pursuit.empty()?a.lastSeen:a.pursuit.back().point;
+            if(hypotf(to.x-a.pos.x,to.z-a.pos.z)>(a.pursuit.size()>1?5:48)){
+                a.yaw=atan2f(to.x-a.pos.x,to.z-a.pos.z);
+                auto next=advanceHuman(a.pos,to,dt,false,false);
+                float y=a.pos.y;
+                if(world->stand(next.x,next.z,y)){
+                    a.pos=a.goal={next.x,y,next.z};
+                }
+            }
+        }
+        return;
+    }
     sense.IncreaseStimulation(dt,1);
     if(!sense.IsAlert())return;
-    a.yaw=atan2f(p.x-a.pos.x,p.z-a.pos.z);
-    if((a.timer-=dt)<=0 && sense.m_bStimulationFull && world->visible(muzzle,p)){
-        s.health=std::max(0,s.health-7);s.hurt=.25f;
-        if(!s.health)s.failed=true;
+    if(sample || a.search<=0){a.lastSeen=p;a.search=3;a.searchPlanned=false;}
+    a.yaw=atan2f(a.lastSeen.x-a.pos.x,a.lastSeen.z-a.pos.z);
+    if((a.timer-=dt)<=0 && sense.m_bStimulationFull && a.rounds && world->visible(muzzle,p)){
+        auto impact=aimHuman(p,std::min(.35f,distance(p,muzzle)*.0004f),a.aimSeed);
+        if(hypotf(impact.x-p.x,impact.z-p.z)<18 && impact.y<p.y+16 && world->visible(muzzle,impact)){
+            s.health=std::max(0,s.health-7);s.hurt=.25f;
+            if(!s.health)s.failed=true;
+        }
+        if(!--a.rounds)a.reload=1.5f;
         a.timer=1.9f;
     }
 }
@@ -344,7 +396,7 @@ float distance(Point a,Point b){
     return sqrtf(x*x+y*y+z*z);
 }
 bool begin(FILE* f,int scene,walk::Collision& map,float* camera){
-    cam=camera;world=&map;objects.clear();queue.clear();script::reset();
+    cam=camera;world=&map;objects.clear();queue.clear();script::reset();resetShots();
     s={};s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
     if(!fread(magic,4,1,f)||memcmp(magic,"EVT2",4)||!fread(guns,sizeof(guns),1,f))return false;

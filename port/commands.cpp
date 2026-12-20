@@ -1,3 +1,4 @@
+#include "random.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -43,15 +44,16 @@ struct Service {
 static Service server;
 static Service* g_pLTServer=&server;
 static void SendTriggerMsgToObjects(void*,const char* name,const char* msg){script::receive(name,msg);}
-static int GetRandom(int a,int b){return b<=a?a:a+rand()%(b-a+1);}
-static float GetRandom(float a,float b){return a+(b-a)*float(rand())/float(RAND_MAX);}
+static mission::Random choices;
+static int GetRandom(int a,int b){return choices.range(a,b);}
+static float GetRandom(float a,float b){return choices.range(a,b);}
 #include "CommandMgr.h"
 #include "commands.inc"
 #include "objectives.inc"
 namespace script {
 static CCommandMgr mgr;
 static ObjectivesList active,completed;
-void reset(){mgr.Clear();active.Clear();completed.Clear();}
+void reset(){choices={};mgr.Clear();active.Clear();completed.Clear();}
 void run(const char* cmd){if (strlen(cmd)<7680) mgr.Process(cmd);}
 void update(float dt){server.delta=dt;mgr.Update();}
 void objective(const char* action,int id){

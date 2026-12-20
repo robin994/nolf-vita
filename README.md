@@ -1,10 +1,14 @@
 # NOLF 1 per PS Vita
 
-La build 00.03 avvia un prototipo di *Misfortune in Morocco* a 960×544 con vitaGL. Include quattro scene percorribili a piedi e a nuoto e un esploratore delle 61 mappe GOTY. Il port del runtime PC è parziale.
+La build 00.05 avvia un prototipo di *Misfortune in Morocco* a 960×544 con vitaGL. Include quattro scene percorribili a piedi e a nuoto e un esploratore delle 61 mappe GOTY. Il port del runtime PC è parziale.
 
 ## Cosa viene eseguito
 
 Il progetto compila per ARM parti di [nolfsrc](https://github.com/nolffan/nolfsrc/tree/f5bdcc130c4bbd71ef9f4ad184f5e697b41b14bb). Oltre al renderer moderno e a CBaseStream, usa il parser dei comandi, CCommandMgr, ObjectivesList, LTVector, il calcolo di CWeaponMgr per la traiettoria, lo stato CAIHumanStateAssassinate, le routine di CAISense per la percezione e le funzioni di movimento di Door e RotatingDoor. Gli adattatori forniscono tempo, bersagli, percorsi e tiro. Il ciclo locale seleziona gli eventi da eseguire dai DAT e orchestra le fasi. Mancano ancora il server e il client completi di LithTech.
+
+Dalla 00.04 il port usa anche `phys_ComputeFrameMove` di commonphysics.cpp durante il salto, la caduta e il nuoto, `CAIMovementHuman::Update` per gli spostamenti dei personaggi e `CAITarget::UpdateShootPosition` per l’errore di mira. Le guardie ricaricano l’arma e cercano l’ultima posizione vista per un tempo limitato. Le scelte casuali dei DAT e la dispersione delle armi hanno sequenze separate, riproducibili su ARM e host.
+
+La 00.05 aggiunge i 916 volumi di navigazione della missione, estratti dai BSP locali. La ricerca usa `CAIPathMgr::FindPath`, `ReversePath`, `BuildPath`, `CAIVolume::Inside` e `CAIVolumeNeighbor::Init`. Gli adattatori gestiscono il grafo in memoria, la coda con priorità, i punti di passaggio e i riferimenti alle porte. Il codice generato evita divisioni per zero ai confini paralleli. La logica di ricerca si applica alle guardie che hanno perso di vista Cate. Per posizioni fuori dal grafo resta disponibile il tentativo diretto soggetto alle collisioni. I percorsi prescritti dalle sequenze di assassinio restano separati.
 
 Per la prima missione il convertitore genera quattro file .lit con le superfici di PhysicsBSP, la prima immagine di LightAnim_BASE, una seconda coppia di coordinate UV, il cielo e gli oggetti statici risolvibili. I file .evt contengono comandi, punti della mappa e parametri da WEAPONS.TXT. Le pose vengono calcolate dai pesi dei modelli ABC e dalle gerarchie di ossa e interpolate tra fotogrammi su Vita. Le armi in mano agli avversari usano il punto RightHand. La variante del modello e l'arma dei singoli nemici possono differire dal PC.
 
@@ -30,7 +34,7 @@ python3 port/import_source.py "/percorso/nolfsrc-f5bdcc130c4bbd71ef9f4ad184f5e69
 
 L'importatore verifica lo SHA-256 dello ZIP e preserva i sorgenti in upstream/nolf. La build genera i file adattati in build/generated. Le dipendenze esterne della build Windows non sono incluse nel download. Il convertitore verifica i sette REZ contro il manifest GOTY Europa e genera 61 coppie di file .bin e .col. Le texture sono lette direttamente dai due REZ principali tramite offset specifici di quella versione.
 
-La 00.03 richiede nuovi file .lit, .col e .evt. Aggiornare insieme il VPK e la cartella dati. Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
+La 00.05 aggiunge M01S01.nav, M01S02.nav, M01S03.nav e M01S04.nav. Con i dati 00.03 già installati si possono aggiungere solo questi quattro file in ux0:data/NOLF10001/. Con una versione precedente rigenerare anche i file .lit, .col e .evt. Aggiornare insieme il VPK e la cartella dati. Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
 
 ## Comandi
 
@@ -62,7 +66,19 @@ La prima scena inizia dopo l'introduzione. Le ondate sono ridotte, i tempi di at
 
 La conversione conserva 72 oggetti mobili nei quattro DAT. La geometria visibile condivide la trasformazione con la collisione. Il riferimento fireFX è invisibile nel DAT. Le porte usano volumi rettangolari orientati. Il giocatore usa una colonna con gravità, gradini e galleggiamento. La percezione delle guardie usa i parametri SeeEnemy del gioco, con consapevolezza di base fissa. Mancano ancora navigazione tattica completa, interazioni generiche tra oggetti e tutte le varianti di script del PC.
 
+## Memoria e rendering
+
+La compilazione controlla il valore intero `ATTRIBUTE2=12` nel param.sfo contenuto nel VPK. Il collegamento allinea a 16 KiB le allocazioni GPU per cui vitaGL richiede pagine da 4 KiB. La funzione di rilascio resta quella di vitaGL. I materiali sono indicizzati per archivio, posizione e dimensione. Le copie condivise e gli atlanti delle quattro scene restano residenti fino al passaggio alle altre mappe o alla chiusura. Questo aumenta la memoria trattenuta durante la missione e riduce i ricaricamenti. Nei cambi scena il renderer termina il caricamento delle lightmap prima del primo disegno della geometria. Texture e lightmap mantengono la risoluzione precedente. L’uso effettivo della memoria su console rimane da verificare.
+
+## Compilazione del client PC
+
+`python3 -B port/client_units.py` genera `build/client-units/libltclient.a` con clientmgr2.cpp e clientmgr3.cpp per ARM. La prova adatta gli include e la sintassi degli header nella directory di build. Il VPK non collega ancora questa libreria. Restano da sostituire i servizi di Windows per thread, rete e caricamento del mondo e da verificare gli accessi a strutture con layout x86.
+
 ## Verifiche
+
+La build `release` legge il controller. La build `verify` legge le azioni generate dai test e conserva lo stesso ciclo di simulazione. La verifica automatica copre il tratto giocabile dopo l’introduzione fino all’uscita della quarta scena. Il [protocollo di verifica](docs/verification.md) specifica cosa viene controllato e cosa rimane da provare manualmente.
+
+Le [due prove 00.05](docs/mission-0005.txt) su Vita3K hanno completato 31.903 azioni ciascuna con registri di missione identici, a 4 e 16 aggiornamenti per immagine. La build manuale è stata verificata all’avvio. Il percorso automatico usa mira e movimento calcolati dal test host.
 
 Il [test host 00.03](docs/mission-0003.txt) in tests/mission.cpp cerca percorsi su una copia delle collisioni. Esegue gli spostamenti sulla mappa effettiva con Collision::advance, mira e usa le interazioni tramite mission::frame. I percorsi automatici e la mira del test sono esclusi dal VPK. Ogni scena viene inizializzata separatamente. La verifica non copre il pad, il passaggio tra scene in vitaGL o una partita completa su console. Vita3K ha caricato la scena iniziale con due EXC_BAD_ACCESS nel log.
 

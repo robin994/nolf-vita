@@ -49,3 +49,23 @@ def method(text,signature):
 sense=(game/'ObjectDLL/AISense.cpp').read_text()
 (out/'sense.inc').write_text(method(sense,'void CAISense::IncreaseStimulation(')+
     method(sense,'void CAISense::DecreaseStimulation('))
+movement=(game/'ObjectDLL/AIMovement.cpp').read_text()
+target=(game/'ObjectDLL/AITarget.cpp').read_text()
+(out/'human.inc').write_text(method(movement,'LTBOOL CAIMovementHuman::Update()')+
+    method(target,'void CAITarget::UpdateShootPosition('))
+physics=Path('upstream/nolf/src/engine/server/commonphysics.cpp').read_text()
+(out/'physics.inc').write_text(method(physics,'int phys_ComputeFrameMove('))
+pathmgr=(game/'ObjectDLL/AIPathMgr.cpp').read_text()
+volume=(game/'ObjectDLL/AIVolume.cpp').read_text()
+(out/'path.inc').write_text(method(volume,'LTBOOL CAIVolume::Inside(')+
+    pathmgr[pathmgr.index('struct CompareVolumeDistance'):pathmgr.index('// Globals')]+
+    method(pathmgr,'LTBOOL CAIPathMgr::FindPath(CAI* pAI, const LTVector& vPosSrc')+
+    method(pathmgr,'void CAIPathMgr::ReversePath('))
+# Keep the original intersection calculation except when the segment is
+# parallel to the connection plane. The original quotient can then be NaN.
+build_path=method(pathmgr,'void CAIPathMgr::BuildPath(')
+build_path=build_path.replace('vW.Norm();','if(vW.MagSqr()>0)vW.Norm();')
+build_path=build_path.replace('vIntersectionPoint = vQ +', 'vIntersectionPoint = fabsf(vW.Dot(vv))<.00001f ? vP : vQ +')
+neighbor=method(volume,'void CAIVolumeNeighbor::Init(')
+neighbor=neighbor.replace('vThisCenterDir.Norm();','if(vThisCenterDir.MagSqr()>0)vThisCenterDir.Norm();')
+(out/'portals.inc').write_text(neighbor+build_path)

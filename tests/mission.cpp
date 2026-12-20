@@ -1,25 +1,33 @@
-#include "game.hpp"
+#include "action.hpp"
+#include "navigation.hpp"
 #include <cassert>
 using namespace mission;
 static walk::Collision map;
 static float camera[4];
 static void start(int n){
-    for(auto ext:{"bin","col","evt"}){
+    for(auto ext:{"bin","col","evt","nav"}){
         char path[128];snprintf(path,sizeof(path),"build/data/NOLF10001/M01S0%d.%s",n,ext);
         FILE* f=fopen(path,"rb");assert(f);
         if(*ext=='b'){fseek(f,4,0);assert(fread(camera,4,4,f)==4);}
         if(*ext=='c')assert(map.load(f));
+        if(*ext=='n')assert(navigation::load(f,map));
         if(*ext=='e')assert(begin(f,n,map,camera));
         fclose(f);
     }
 }
-static void step(bool use=false){frame(1.f/60,0,false,false,false,use);}
+static FILE* tape;
+static void input(float x,float z,float pitch,bool jump,bool dive,bool fire,bool reload,bool use){
+    Action action{x/4,z/4,camera[3],pitch,jump,dive,fire,reload,use};
+    if(tape)assert(fwrite(&action,sizeof(action),1,tape)==1);
+    simulate(map,camera,1.f/60,action);
+}
+static void step(bool use=false){input(0,0,0,false,false,false,false,use);}
 #include <queue>
 #include <unordered_set>
 #include <memory>
 static Point pos(){return {camera[0],camera[1],camera[2]};}
 static void tick(float x=0,float z=0,bool jump=false,bool dive=false,bool use=false){
-    map.advance(camera,x,z,1.f/60,jump,dive);
+
     auto p=eye();
     float best=1100;bool fire=false;
     float pitch=0;
@@ -40,7 +48,7 @@ static void tick(float x=0,float z=0,bool jump=false,bool dive=false,bool use=fa
         best=d;camera[3]=atan2f(t.x-p.x,t.z-p.z);
         pitch=atan2f(t.y-p.y,hypotf(t.x-p.x,t.z-p.z));fire=true;
     }
-    frame(1.f/60,pitch,fire,s.ammo[s.gun]==0,false,use);
+    input(x,z,pitch,jump,dive,fire,s.ammo[s.gun]==0,use);
     if(s.failed){printf("failed at %.0f %.0f %.0f hp=%d kills=%d\n",camera[0],camera[1],camera[2],s.health,s.kills);abort();}
 }
 struct Node {Point p;int parent,cost;};
@@ -133,24 +141,44 @@ int main(int argc,char** argv){
     assert(s.ammo[0]==9 && s.ammo[1]==10);
     for(int n=1;n<=4;n++){
         if(argc>1 && atoi(argv[1])!=n)continue;
-        start(n);step();
+        auto record=[&](){
+            char file[80];
+            snprintf(file,sizeof(file),"build/m01-%d.inputs",n);
+            tape=fopen(file,"wb");assert(tape);
+        };
+        start(n);if(n!=1)record();step();
         printf("scene %d actors=%zu goal=%d ground=%d pos=%.0f %.0f %.0f\n",n,s.actors.size(),s.goal,s.grounded,camera[0],camera[1],camera[2]);
         if(n==1){
             assert(script::has(5004) && s.goal==5001);
             for(int i=0;i<2000 && !s.failed;i++)step();
             assert(s.failed);
-            start(1);travel({672,301,-240},1);
+            start(1);record();travel({672,301,-240},1);
             for(int i=0;i<6000 && s.phase<5 && !s.failed;i++){
                 step();
                 if(s.phase==3 && s.marked){atMark();travel({3422,13,-528},10);continue;}
                 for(auto& a:s.actors)if(a.hp && a.assassin && a.timer<7.7f && s.cooldown<=0){
                     Point p=eye();
+                    Point head=a.pos;head.y+=23;
+                    if(!map.visible(p,head)){
+                        bool found=false;
+                        for(int r=16;r<=240 && !found;r+=16)
+                            for(int dx=-r;dx<=r && !found;dx+=16)
+                                for(int dz=-r;dz<=r;dz+=16){
+                                    if(std::max(abs(dx),abs(dz))!=r)continue;
+                                    float y=camera[1];
+                                    if(!map.stand(p.x+dx,p.z+dz,y))continue;
+                                    if(!map.visible({p.x+dx,y+25,p.z+dz},head))continue;
+                                    travel({p.x+dx,y,p.z+dz},1);found=true;break;
+                                }
+                        assert(found);
+                        break;
+                    }
                     float x=a.pos.x-p.x,y=a.pos.y+26-p.y,z=a.pos.z-p.z;
                     camera[3]=atan2f(x,z);
                     printf("%d %s %.0f %.0f %.0f\n",s.phase,a.name.c_str(),a.pos.x,a.pos.y,a.pos.z);
-                    frame(1.f/60,atan2f(y,hypotf(x,z)),true,false,false,false);
+                    input(0,0,atan2f(y,hypotf(x,z)),false,false,true,false,false);
                     assert(!a.hp);
-                    if(s.kills==7)travel({3422,13,-496},10);
+
                     break;
                 }
             }
@@ -164,7 +192,7 @@ int main(int argc,char** argv){
                 auto b=d.data.box;
                 auto p=eye();float x=(b.lo.x+b.hi.x)/2-p.x,y=(b.lo.y+b.hi.y)/2-p.y,z=(b.lo.z+b.hi.z)/2-p.z;
                 camera[3]=atan2f(x,z);
-                frame(1.f/60,atan2f(y,hypotf(x,z)),true,false,false,false);
+                input(0,0,atan2f(y,hypotf(x,z)),false,false,true,false,false);
             }
             for(int j=0;j<180;j++)tick();
             for(auto& d:map.doors)if(!strncmp(d.data.name,"gate",4))assert(d.open && !d.data.locked);
@@ -186,6 +214,6 @@ int main(int argc,char** argv){
             atMark();step();
         }
         printf("scene %d done hp=%d kills=%d disarmed=%d rescued=%d\n",n,s.health,s.kills,s.disarmed,s.rescues);
-        assert(s.exit);
+        assert(s.exit);fclose(tape);tape=nullptr;
     }
 }

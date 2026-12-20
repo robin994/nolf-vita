@@ -1,5 +1,5 @@
 #pragma once
-#include "walk.hpp"
+#include "navigation.hpp"
 #include "commands.hpp"
 #include <string>
 namespace mission {
@@ -16,12 +16,17 @@ struct Actor {
     float reload=0;
     float stimulation=0, visionCheck=0;
     bool seesPlayer=false;
+    Point lastSeen{};
+    float search=0;
+    unsigned aimSeed=1;
+    bool searchPlanned=false;
+    std::vector<navigation::Step> pursuit;
     bool hostile() const {return model==0 || model==3;}
 };
 struct Session {
     std::vector<Actor> actors;
     Point mark;
-    int scene,phase,kills,health,gun,ammo[2],capacity[2],reserve[2],goal,disarmed,rescues;
+    int scene,phase,kills,health,gun,ammo[2],capacity[2],reserve[2],goal,disarmed,rescues,searches,routes;
     float time,sinceShot,cooldown,reload,hurt,spread,recoil,decay;
     bool failed,exit,marked,grounded;
     const char* hint;
