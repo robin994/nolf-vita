@@ -17,13 +17,14 @@ struct Batch {
     Vertex* verts;
     uint16_t* indices;
     unsigned count;
-    bool cutout;
+    int alpha;
     unsigned door;
 };
 static Batch batches[384];
 static GLuint lightmap,atlases[4];
 struct Material {
     unsigned archive,offset,size;
+    int alpha;
     SharedTexture tex;
 };
 static Material materials[1024];
@@ -45,6 +46,7 @@ static bool bind_material(Batch& b,FILE* file,unsigned archive,nolf::Range r,boo
         for(unsigned j=0;j<materialCount;++j){
             auto& m=materials[j];
             if(m.archive==archive && m.offset==r.pos && m.size==r.size){
+                if(m.alpha>=0)b.alpha=m.alpha;
                 b.material=static_cast<MRTexture*>(m.tex.m_pRenderData);
                 return b.material!=nullptr;
             }
@@ -54,7 +56,10 @@ static bool bind_material(Batch& b,FILE* file,unsigned archive,nolf::Range r,boo
         m.archive=archive;m.offset=r.pos;m.size=r.size;
         tex=&m.tex;
     }
-    if(!load(file,r,*tex))return false;
+    int ref=-1;
+    if(!load(file,r,*tex,&ref))return false;
+    if(lit)materials[materialCount-1].alpha=ref;
+    if(ref>=0)b.alpha=ref;
     b.material=static_cast<MRTexture*>(tex->m_pRenderData);
     return true;
 }
@@ -139,7 +144,7 @@ static bool load_world() {
             fread(&r,8,1,f)!=1 || fread(&nv,4,1,f)!=1 || fread(&ni,4,1,f)!=1 ||
             !(nv&65535u) || ((nv>>16)&32767)>128 || !ni || ni>196605 || ni%3) {ok=false;break;}
         auto& b=batches[i];
-        b.cutout=lit && (nv>>31);b.door=(nv>>16)&32767;nv&=65535;
+        b.alpha=lit && (nv>>31)?115:-1;b.door=(nv>>16)&32767;nv&=65535;
         b.verts=(Vertex*)malloc(nv*stride);
         b.indices=(uint16_t*)malloc(ni*2);
         b.count=ni;
@@ -246,7 +251,7 @@ static void render_world(){
     glScalef(1,1,-1);
     glRotatef(-yaw*57.29578f,0,1,0);
     unsigned stride=lightmap?32:24;
-    if(lightmap)glAlphaFunc(GL_GREATER,.45f);
+
     if(skyCount)glDisable(GL_DEPTH_TEST);
     rd_Enable(RD_TEXTURE_2D);
     glEnableClientState(GL_VERTEX_ARRAY);
@@ -276,7 +281,7 @@ static void render_world(){
             glRotatef(d.yaw*57.29578f,0,1,0);
             glTranslatef(-p.x,-p.y,-p.z);
         }
-        if(b.cutout)glEnable(GL_ALPHA_TEST);
+        if(b.alpha>=0){glAlphaFunc(GL_GREATER,b.alpha/255.f);glEnable(GL_ALPHA_TEST);}
         rd_BindTexture(b.material->m_Id);
         glBindBuffer(GL_ARRAY_BUFFER,b.buffers[0]);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,b.buffers[1]);
@@ -290,7 +295,7 @@ static void render_world(){
         }
         glDrawElements(GL_TRIANGLES,b.count,GL_UNSIGNED_SHORT,nullptr);
         if(b.door)glPopMatrix();
-        if(b.cutout)glDisable(GL_ALPHA_TEST);
+        if(b.alpha>=0)glDisable(GL_ALPHA_TEST);
     }
     glBindBuffer(GL_ARRAY_BUFFER,0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);

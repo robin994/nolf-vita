@@ -69,3 +69,50 @@ build_path=build_path.replace('vIntersectionPoint = vQ +', 'vIntersectionPoint =
 neighbor=method(volume,'void CAIVolumeNeighbor::Init(')
 neighbor=neighbor.replace('vThisCenterDir.Norm();','if(vThisCenterDir.MagSqr()>0)vThisCenterDir.Norm();')
 (out/'portals.inc').write_text(neighbor+build_path)
+
+# Local gameplay uses live IDs. The savegame branch searches the PC's global
+# object lists by persistent ID and is deliberately excluded from this path.
+client = server.parent / 'lithtech'
+mgr = (client/'clientmgr2.cpp').read_text()
+lookup = (client/'clienttexmgr.cpp').read_text()
+messages = (server/'servermessage.cpp').read_text()
+read = method(messages, 'LTRESULT CMessageObjectHelper::ReadObjectID(')
+read = read[:read.index('if (pMsg->Verify()')] + read[read.index('if (nID >='):]
+read = read.replace('uint32 i;', '').replace('if (nID >=', 'if (nID == 0xffff || nID >=')
+read = read.replace('*ppObject = (LTObject*)pEntry->m_pRecord;\n\t}', '*ppObject = (LTObject*)pEntry->m_pRecord;')
+(out/'objects.inc').write_text(
+    method(lookup,'void* tbl_GetObject(CClientMgrTexBankView* pClientMgr, uint16 nID)\n{')+
+    method(mgr,'LTRESULT CClientMsgObjectHelper::ReadObjectID(')+
+    method(mgr,'LTRESULT CClientMsgObjectHelper::WriteObjectID(')+
+    method(messages,'LTRESULT CMessageObjectHelper::WriteObjectID(')+read)
+strategy = (game/'ObjectDLL/AIHumanStrategy.cpp').read_text()
+(out/'shoot.inc').write_text(''.join(method(strategy,'void CAIHumanStrategyShoot'+name+'(')
+    for name in ['::Reload','::HandleFired','::Update','::UpdateReloading','::UpdateNeedsReload',
+                 '::Aim','::Fire','Burst::HandleFired','Burst::UpdateFiring',
+                 'Burst::CalculateBurst','Burst::UpdateAiming']))
+move = (game/'ClientShellDLL/CMoveMgr.cpp').read_text(encoding='latin1')
+controls = method(move,'void CMoveMgr::UpdateControlFlags(')+method(move,'void CMoveMgr::UpdateNormalControlFlags(')
+definitions = ''
+for file in ['CommandIDs.h','SharedMovement.h','ClientServerShared.h']:
+    for line in (game/'Shared'/file).read_text(encoding='latin1').splitlines():
+        match = re.match(r'#define\s+((?:COMMAND_ID_|BC_CFLG_|USRFLG_)\w+)\s+',line)
+        if match and match[1] in controls:
+            definitions+=line+'\n'
+(out/'controls.inc').write_text(definitions+controls)
+
+local = (server/'localdriver.cpp').read_text()
+queue = local[local.index('class CLocalQueue\n'):local.index("// The base's default")]
+queue = queue.replace('::operator delete(pData);','delete[] static_cast<uint8*>(pData);')
+queue = queue.replace('m_Unknown00 = 0;', 'm_Unknown00 = m_Unknown08 = m_Len = 0; m_pRecvPrev = m_pRecvNext = nullptr;')
+driver = ''.join(method(local,prefix+' CLocalDriver::'+name+'(') for prefix,name in [
+    ('LTBOOL','Init'),('void','Term'),('void','Update'),('void','Connect'),
+    ('LTBOOL','SendPacket'),('LTBOOL','ReceivePacket'),('void','_p6c'),
+    ('void','_p70'),('void','_p74'),('void','_p78')])
+driver = driver.replace('memset(pHolder, 0, sizeof(CLocalQueue));','')
+(out/'localqueue.inc').write_text(queue)
+(out/'localdriver.inc').write_text(driver)
+
+# Use the counter and activation-limit portion of Trigger::Activate. EVT3
+# stores pre-resolved commands. Audio and touch notification stay separate.
+trigger = method((game/'ObjectDLL/Trigger.cpp').read_text(encoding='latin1'),'LTBOOL Trigger::Activate(')
+(out/'activation.inc').write_text(trigger[trigger.index('if (++m_nCurrentActivation'):trigger.index('if (m_hstrActivationSound')])

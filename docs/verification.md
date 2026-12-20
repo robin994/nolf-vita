@@ -15,3 +15,9 @@ Usare un profilo Vita3K separato con i dati GOTY generati da prepare-data.sh. La
 Ogni record contiene due assi di movimento nel mondo, angoli di mira, salto, immersione, tiro, ricarica e interazione. Non contiene coordinate del giocatore, modifiche agli obiettivi o richieste di salto della scena. Il test host calcola percorso e mira. Sul dispositivo le azioni passano a mission::simulate e Collision::advance. La Croce di cambio scena viene richiesta solo dopo un esito positivo dello script.
 
 La prova copre il codice ARM e la continuità del caricamento. Gli input sono a valle della conversione del pad. La mira può cambiare istantaneamente e la dispersione è quella della mira precisa. Restano da verificare sensibilità e difficoltà con il controller, finestre temporali a passo variabile, caricamento dopo un errore, stabilità su hardware e corrispondenza visiva completa con il PC. Le scene ripartono ciascuna con le dotazioni del prototipo.
+
+## Comandi manuali in Vita3K
+
+Nel profilo SDL usato per la 00.06, WASD controlla il movimento e IJKL la visuale. X corrisponde a Croce, E a R, Q a L, Z a Quadrato, V a Triangolo e C a Cerchio. In missione la freccia su cambia lo zoom fisso e quella giù sospende o riprende la simulazione. La freccia sinistra controlla l’immersione. Per il test senza aiuti lasciare disattivati gli indicatori della freccia destra e non passare all’esploratore.
+
+Durante la difesa iniziale verificare che i cavi lascino visibili il balcone e il tetto, anche nel mirino. Il messaggio “Proceed to apartment 12 and await further orders” conferma il passaggio al successivo obiettivo. Verificare anche la quota dei piedi di Munroe sulla strada. Il test host verifica i punti del percorso e non può confermare da solo la posa renderizzata.

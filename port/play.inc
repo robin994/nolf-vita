@@ -1,4 +1,6 @@
 #include "game.hpp"
+#include "replication.hpp"
+#include "controls.hpp"
 #include "navigation.hpp"
 #include <psp2/audioout.h>
 #include <atomic>
@@ -9,7 +11,8 @@ static bool available,active,explore;
 static GLuint atlas;
 static unsigned char widths[128];
 static SharedTexture scope;
-static bool assist;
+static bool assist,paused,scopeToggle;
+static mission::client::Controls controls;
 static std::vector<short> samples[2];
 static std::atomic<int> sound{-1};
 static std::atomic<bool> stop{false};
@@ -142,7 +145,7 @@ static void close(){
     for(auto& pair:look)for(auto& t:pair)if(t.m_pRenderData)api.UnbindTexture(&t);
 }
 static void start(){
-    active=false;zoom=1;
+    active=false;zoom=1;paused=scopeToggle=false;controls={};
     if(!available || explore || tour || replay || level>=4 || !world || !hasCollision)return;
     char path[80];
     snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.evt",levels[level]);
@@ -220,9 +223,10 @@ static void marker(walk::Point pos,bool enemy){
 static void draw(){
     auto& s=mission::s;
     glEnableClientState(GL_VERTEX_ARRAY);glEnableClientState(GL_TEXTURE_COORD_ARRAY);glEnableClientState(GL_COLOR_ARRAY);
-    for(auto& a:s.actors)if(a.hp && mission::distance(a.pos,mission::eye())<4000){
-        int motion=mission::distance(a.pos,a.goal)>=1 ? 1 : a.hostile() && a.timer>1.55f && !a.assassin ? 2 : 0;
-        float clock=s.time+fabsf(a.pos.x)*.0001f;
+    mission::client::publish(s.actors);
+    for(auto& a:mission::client::entities())if(a.hp && mission::distance(a.pos,mission::eye())<4000){
+        int motion=mission::distance(a.pos,a.goal)>=1 ? 1 : a.hostile() && a.timer>0 && !a.assassin ? 2 : 0;
+        float clock=motion==2?.30f-a.timer:s.time+fabsf(a.pos.x)*.0001f;
         pose(a.model,motion,clock);
         glPushMatrix();glTranslatef(a.pos.x,a.pos.y,a.pos.z);
         glRotatef(a.yaw*57.29578f,0,1,0);drawMesh(a.model);
@@ -260,7 +264,7 @@ static void draw(){
         }
         marker(mark,false);
     }
-    if(assist)for(auto& a:s.actors)if(a.hp && a.hostile() && (a.assassin || mission::distance(a.pos,mission::eye())<850)){
+    if(assist)for(auto& a:mission::client::entities())if(a.hp && a.hostile() && (a.assassin || mission::distance(a.pos,mission::eye())<850)){
         auto p=a.pos;p.y+=61;marker(p,true);
     }
     if(zoom>2){
@@ -302,6 +306,10 @@ static void draw(){
         }
         color(0,0,0,1);label(405,497,hint);
         color(1,1,1,1);label(404,496,hint);
+    }
+    if(paused){
+        color(.02f,.03f,.05f,.85f);quad(360,32,240,40);
+        color(1,.83f,.3f,1);label(435,41,"PAUSED");
     }
     if(s.failed || s.exit){
         color(.02f,.03f,.05f,.9f);quad(280,235,400,74);

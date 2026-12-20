@@ -1,6 +1,16 @@
 # NOLF 1 per PS Vita
 
-La build 00.05 avvia un prototipo di *Misfortune in Morocco* a 960×544 con vitaGL. Include quattro scene percorribili a piedi e a nuoto e un esploratore delle 61 mappe GOTY. Il port del runtime PC è parziale.
+La build 00.06 avvia un prototipo di *Misfortune in Morocco* a 960×544 con vitaGL. Include quattro scene percorribili a piedi e a nuoto e un esploratore delle 61 mappe GOTY. Il port del runtime PC è parziale.
+
+## Novità della 00.06
+
+Il client usa `CMoveMgr::UpdateControlFlags` e `UpdateNormalControlFlags` per i comandi normali del giocatore. La levetta conserva la sua intensità, con velocità diagonale limitata. A terra il salto avviene alla pressione, in acqua si può mantenere la risalita.
+
+Le funzioni di `CLocalDriver` gestiscono la connessione locale e le code di messaggi. Il server pubblica posizione, orientamento, salute e stato visivo dei personaggi. Il client risolve gli identificativi con `CClientMsgObjectHelper` e `tbl_GetObject` e restituisce il bersaglio del colpo a `CMessageObjectHelper`. I pacchetti sono strutture locali dello stesso processo con un massimo di 128 attori. Questa implementazione usa solo ID validi nella scena corrente. Non supporta salvataggi o client PC in rete.
+
+Le guardie usano le strategie di tiro e ricarica di `AIHumanStrategy.cpp`, con i parametri della P38 e del Dragunov ricavati da WEAPONS.TXT. Il port simula gli eventi di sparo con il ritardo dell’arma. L’assassinio di Munroe mantiene la sequenza dedicata. I trigger applicano la parte di `Trigger::Activate` che conta gli eventi e limita le attivazioni. Restano da integrare notifiche di contatto, audio, gestione completa delle classi e temporizzazione originale.
+
+Il renderer legge il comando AlphaRef della texture DTX e applica la soglia anche ai materiali condivisi. In M01S01 la texture TROBJ0008.DTX con soglia 96 mostra i singoli cavi davanti ai tetti. Per i punti del percorso di Munroe il port cerca il pavimento e applica la distanza tra origine del modello e piedi nella posa di camminata.
 
 ## Cosa viene eseguito
 
@@ -34,7 +44,7 @@ python3 port/import_source.py "/percorso/nolfsrc-f5bdcc130c4bbd71ef9f4ad184f5e69
 
 L'importatore verifica lo SHA-256 dello ZIP e preserva i sorgenti in upstream/nolf. La build genera i file adattati in build/generated. Le dipendenze esterne della build Windows non sono incluse nel download. Il convertitore verifica i sette REZ contro il manifest GOTY Europa e genera 61 coppie di file .bin e .col. Le texture sono lette direttamente dai due REZ principali tramite offset specifici di quella versione.
 
-La 00.05 aggiunge M01S01.nav, M01S02.nav, M01S03.nav e M01S04.nav. Con i dati 00.03 già installati si possono aggiungere solo questi quattro file in ux0:data/NOLF10001/. Con una versione precedente rigenerare anche i file .lit, .col e .evt. Aggiornare insieme il VPK e la cartella dati. Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
+Dalla 00.03, 00.04 o 00.05 aggiornare il VPK e copiare i quattro .evt e i quattro .nav in ux0:data/NOLF10001/. Il formato EVT3 aggiunge NumberOfActivations. La 00.06 legge anche EVT2 senza il limite di attivazioni. Le build precedenti richiedono i vecchi .evt. Con una versione precedente rigenerare anche i file .lit, .col e .evt. Aggiornare insieme il VPK e la cartella dati. Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
 
 ## Comandi
 
@@ -47,7 +57,8 @@ La 00.05 aggiunge M01S01.nav, M01S02.nav, M01S03.nav e M01S04.nav. Con i dati 00
 | Cerchio | Saltare o risalire in acqua |
 | Sinistra | Immergersi |
 | Destra | Mostrare o nascondere obiettivo persistente e indicatori di aiuto |
-| Su / giù | Solo in esplorazione, selezionare una mappa, azzerando lo stato della scena |
+| Su / giù in missione | Attivare o disattivare lo zoom fisso / mettere in pausa o riprendere |
+| Su / giù in esplorazione | Cambiare mappa e azzerare lo stato della scena |
 | SELECT | Alternare missione ed esplorazione, ricaricando la scena |
 | START | Uscire |
 
@@ -75,6 +86,8 @@ La compilazione controlla il valore intero `ATTRIBUTE2=12` nel param.sfo contenu
 `python3 -B port/client_units.py` genera `build/client-units/libltclient.a` con clientmgr2.cpp e clientmgr3.cpp per ARM. La prova adatta gli include e la sintassi degli header nella directory di build. Il VPK non collega ancora questa libreria. Restano da sostituire i servizi di Windows per thread, rete e caricamento del mondo e da verificare gli accessi a strutture con layout x86.
 
 ## Verifiche
+
+Il [registro 00.06](docs/mission-0006.txt) distingue il replay di quattro scene dalla prova con i tasti del pad emulato, arrivata alla seconda difesa nell’appartamento 12. Il replay usa la revisione con la quota di Munroe corretta. La prova manuale usa la precedente revisione con la stessa correzione delle trasparenze.
 
 La build `release` legge il controller. La build `verify` legge le azioni generate dai test e conserva lo stesso ciclo di simulazione. La verifica automatica copre il tratto giocabile dopo l’introduzione fino all’uscita della quarta scena. Il [protocollo di verifica](docs/verification.md) specifica cosa viene controllato e cosa rimane da provare manualmente.
 

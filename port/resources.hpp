@@ -6,6 +6,24 @@
 
 // Disk offsets in rezmgr2.cpp are unaligned even at the root.
 namespace nolf {
+// The DTX command field may fill all 128 bytes without a terminator.
+inline int alphaRef(const char (&cmd)[128]){
+    for(size_t i=0;i+9<sizeof(cmd) && cmd[i];++i){
+        if(i && cmd[i-1]!=';' && cmd[i-1]!=' ' && cmd[i-1]!='\t')continue;
+        if(strncasecmp(cmd+i,"AlphaRef",8))continue;
+        size_t j=i+8;
+        if(cmd[j]!=' ' && cmd[j]!='\t')continue;
+        while(j<sizeof(cmd) && (cmd[j]==' ' || cmd[j]=='\t'))++j;
+        int n=0;
+        size_t start=j;
+        while(j<sizeof(cmd) && cmd[j]>='0' && cmd[j]<='9'){
+            n=10*n+(cmd[j++]-'0');
+            if(n>255)return -1;
+        }
+        if(j>start && (j==sizeof(cmd) || !cmd[j] || cmd[j]==';' || cmd[j]==' ' || cmd[j]=='\t'))return n;
+    }
+    return -1;
+}
 inline uint32_t le(const uint8_t* p) {
     return p[0] | p[1]<<8 | p[2]<<16 | uint32_t(p[3])<<24;
 }

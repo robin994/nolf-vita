@@ -127,6 +127,26 @@ static void atMark(){
 }
 int main(int argc,char** argv){
     setbuf(stdout,nullptr);
+    for(int model:{0,3}){
+        Actor guard{};
+        guard.model=model;
+        guard.pos={0,0,0};
+        Point hit{};
+        constexpr float dt=1.f/60;
+        for(int i=0;i<180;i++)assert(!attack(guard,{0,25,-300},dt,hit));
+        int shots=0,last=-100,reloads=0;
+        auto& b=guard.burst;
+        for(int i=0;i<1600 && shots<12;i++){
+            b.cooldown=std::max(0.f,b.cooldown-dt);
+            b.reload=std::max(0.f,b.reload-dt);
+            if(!attack(guard,{0,25,300},dt,hit))continue;
+            assert(std::isfinite(hit.x+hit.y+hit.z));
+            assert(i-last>=(model==3?9:30));
+            if(b.state==Burst::reloading){assert(shots==9 && b.rounds==10);++reloads;}
+            ++shots;last=i;
+        }
+        assert(shots==12 && reloads==1);
+    }
     start(1);
     // Firing into the sky exercises clip and timing independently of NPCs.
     assert(frame(.016f,1.5f,true,false,false,false)==1);
@@ -155,6 +175,10 @@ int main(int argc,char** argv){
             start(1);record();travel({672,301,-240},1);
             for(int i=0;i<6000 && s.phase<5 && !s.failed;i++){
                 step();
+                if(s.phase==2)for(const auto& npc:s.actors)if(npc.name=="diplomat2"){
+                    assert(npc.goal.y>=-76);
+                    for(auto node:npc.path)assert(node.y>=-76);
+                }
                 if(s.phase==3 && s.marked){atMark();travel({3422,13,-528},10);continue;}
                 for(auto& a:s.actors)if(a.hp && a.assassin && a.timer<7.7f && s.cooldown<=0){
                     Point p=eye();

@@ -2,6 +2,7 @@
 #include "navigation.hpp"
 #include "commands.hpp"
 #include <string>
+#include "combat.hpp"
 namespace mission {
 using walk::Point;
 struct Actor {
@@ -12,8 +13,7 @@ struct Actor {
     bool assassin=false;
     std::vector<Point> path;
     std::string target;
-    int rounds=10;
-    float reload=0;
+    Burst burst;
     float stimulation=0, visionCheck=0;
     bool seesPlayer=false;
     Point lastSeen{};
@@ -32,6 +32,7 @@ struct Session {
     const char* hint;
 };
 extern Session s;
+bool attack(Actor&,Point,float,Point&);
 bool begin(FILE*,int,walk::Collision&,float*);
 int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use);
 float distance(Point,Point);

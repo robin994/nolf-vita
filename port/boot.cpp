@@ -12,7 +12,7 @@ static void release_materials();
 static bool world;
 static FILE* logFile;
 bool read_resource(FILE*,nolf::Range,void*);
-static bool load(FILE* f,nolf::Range range,SharedTexture& image) {
+static bool load(FILE* f,nolf::Range range,SharedTexture& image,int* alpha=nullptr) {
     if (!range.size || range.size>24*1024*1024) return false;
     auto bytes=static_cast<uint8_t*>(malloc(range.size));
     nolf::Level levels[8];
@@ -22,6 +22,7 @@ static bool load(FILE* f,nolf::Range range,SharedTexture& image) {
     }
     TextureData data{};
     memcpy(&data.m_Header,bytes,sizeof(DtxHeader));
+    if(alpha)*alpha=nolf::alphaRef(data.m_Header.m_CommandString);
     for (unsigned i=0;i<data.m_Header.m_nMipmaps;i++) {
         const auto& m=levels[i];
         data.m_Mips[i]={m.width,m.height,bytes+m.offset,m.pitch,nullptr,0};
@@ -197,19 +198,19 @@ extern "C" void draw_frame(unsigned buttons,int lx,int ly,int rx,int ry) {
         return;
 #endif
         auto& state=mission::s;
+        if((press&SCE_CTRL_DOWN) && !state.failed && !state.exit)play::paused=!play::paused;
+        if(play::paused){render_world();play::draw();return;}
+        if(press&SCE_CTRL_UP)play::scopeToggle=!play::scopeToggle;
         if(press&SCE_CTRL_RIGHT)play::assist=!play::assist;
-        zoom=(buttons&SCE_CTRL_LTRIGGER)?(state.gun?4.f:1.6f):1.f;
+        zoom=(play::scopeToggle || (buttons&SCE_CTRL_LTRIGGER))?(state.gun?4.f:1.6f):1.f;
         if(state.failed || state.exit)dt=0;
         state.spread=zoom>1 ? 0.f : std::min(1.f,.25f+fabsf(axis(lx))+fabsf(axis(ly)));
         float yaw=camera[3]+axis(rx)*dt*2.5f/zoom;
         tilt=std::clamp(tilt-axis(ry)*dt*2/zoom,-1.5f,1.5f);
         float pitch=std::clamp(tilt+state.recoil,-1.5f,1.5f);
-        mission::Action action{
-            axis(lx)*cosf(yaw)-axis(ly)*sinf(yaw),
-            -axis(lx)*sinf(yaw)-axis(ly)*cosf(yaw),
-            yaw,pitch,buttons&SCE_CTRL_CIRCLE,buttons&SCE_CTRL_LEFT,
-            buttons&SCE_CTRL_RTRIGGER,press&SCE_CTRL_SQUARE,press&SCE_CTRL_CROSS
-        };
+        auto action=play::controls.sample(axis(lx),axis(ly),yaw,pitch,map.body.swimming,
+            buttons&SCE_CTRL_CIRCLE,buttons&SCE_CTRL_LEFT,buttons&SCE_CTRL_RTRIGGER,
+            press&SCE_CTRL_SQUARE,press&SCE_CTRL_CROSS);
         int shot=mission::simulate(map,camera,dt,action,press&SCE_CTRL_TRIANGLE);
         if(shot>=0)play::sound=shot;
         walking=state.grounded;

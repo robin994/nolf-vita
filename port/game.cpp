@@ -1,4 +1,6 @@
 #include "game.hpp"
+#include "trigger.hpp"
+#include "replication.hpp"
 #include "navigation.hpp"
 #include "weapon.hpp"
 #include <deque>
@@ -19,6 +21,7 @@ struct Object {
     Header h;
     std::vector<string> cmds;
     unsigned hits=0;
+    TriggerCounter trigger;
 };
 std::vector<Object> objects;
 std::deque<std::pair<string,string>> queue;
@@ -37,7 +40,10 @@ Object* findObj(const string& name){
 }
 void activate(const string& name){
     for(auto& o:objects)if(name==o.h.name){
-        if(++o.hits<std::max(1u,o.h.required))continue;
+        ++o.hits;
+        if(!strcmp(o.h.type,"Trigger")){
+            if(!o.trigger.activate(o.h.required))continue;
+        }else if(o.hits<std::max(1u,o.h.required))continue;
         if(starts(name,"rescue"))++s.rescues;
         for(auto& cmd:o.cmds)script::run(cmd.c_str());
     }
@@ -53,6 +59,7 @@ Actor* actor(const string& n){
 void add(const string& name,Point p,int model,bool sniper=false){
     if(s.actors.size()>=128)return;
     s.actors.push_back({name,p,p,model,model==3?2:1,sniper?8.f:1.f,0,sniper,{}});
+    s.actors.back().burst.random.seed=unsigned(s.actors.size())*7919u;
     s.actors.back().aimSeed=unsigned(s.actors.size())*2654435761u;
 }
 void populate(const string& name,int model){
@@ -63,7 +70,17 @@ void route(Actor& a,string list){
     list=list.substr(0,list.find(' '));
     while(!list.empty()){
         auto end=list.find(',');
-        if(auto node=findObj(list.substr(0,end)))a.path.push_back(node->h.pos);
+        if(auto node=findObj(list.substr(0,end))){
+            auto dest=node->h.pos;
+            // AINodes along Munroe's route mark the sidewalk, not the
+            // model centre. stand() returns ground +45, the walking pose of
+            // UNITYCOUNCIL_ACTION extends 53 units below its origin.
+            if(a.model==1){
+                float y=dest.y+45;
+                if(world->stand(dest.x,dest.z,y))dest.y=y+8;
+            }
+            a.path.push_back(dest);
+        }
         if(end==string::npos)break;
         list.erase(0,end+1);
     }
@@ -203,16 +220,18 @@ void shoot(float pitch){
         }
     }
     float best=gun.range;
-    Actor* hit=nullptr;
-    for(auto& a:s.actors)if(a.hp){
+    client::publish(s.actors);
+    const client::Entity* candidate=nullptr;
+    for(auto& a:client::entities())if(a.hp){
         for(int y:{-21,0,23}){
             Point q={a.pos.x,a.pos.y+y,a.pos.z};
             float x=q.x-p.x,h=q.y-p.y,z=q.z-p.z;
             float t=x*dir.x+h*dir.y+z*dir.z;
             if(t<=0 || t>=best || x*x+h*h+z*z-t*t>18*18)continue;
-            if(world->visible(p,q)){hit=&a;best=t;}
+            if(world->visible(p,q)){candidate=&a;best=t;}
         }
     }
+    auto hit=client::resolve(s.actors,candidate);
     if(!hit)return;
     hit->hp=std::max(0,hit->hp-(s.gun?2:1));
     if(hit->hp)return;
@@ -244,16 +263,16 @@ struct Shot {
     Actor& a;
     Actor* victim;
     float dt;
-    bool IsReloading()const{return a.reload>0;}
-    bool NeedsReload()const{return !a.rounds;}
-    void Reload(){a.reload=1.5f;}
+    bool IsReloading()const{return a.burst.reload>0;}
+    bool NeedsReload()const{return !a.burst.rounds;}
+    void Reload(){a.burst.reload=1.5f;}
     void Update(){
         if(IsReloading()){
-            if((a.reload-=dt)<=0)a.rounds=10;
+            if((a.burst.reload-=dt)<=0)a.burst.rounds=10;
             return;
         }
         if((a.timer-=dt)<=0 && victim){
-            --a.rounds;
+            --a.burst.rounds;
             victim->hp=0;
             activate("failure");
         }
@@ -327,7 +346,9 @@ void think(Actor& a,float dt){
         a.visionCheck=.15f;
     }
     CAISense sense(a.stimulation);
-    if(a.reload>0 && (a.reload-=dt)<=0)a.rounds=10;
+    a.burst.cooldown=std::max(0.f,a.burst.cooldown-dt);
+    a.burst.reload=std::max(0.f,a.burst.reload-dt);
+    a.burst.animation=std::max(0.f,a.burst.animation-dt);
     if(!a.seesPlayer){
         sense.DecreaseStimulation(dt,1);
         if(a.search>0){
@@ -374,14 +395,12 @@ void think(Actor& a,float dt){
     if(!sense.IsAlert())return;
     if(sample || a.search<=0){a.lastSeen=p;a.search=3;a.searchPlanned=false;}
     a.yaw=atan2f(a.lastSeen.x-a.pos.x,a.lastSeen.z-a.pos.z);
-    if((a.timer-=dt)<=0 && sense.m_bStimulationFull && a.rounds && world->visible(muzzle,p)){
-        auto impact=aimHuman(p,std::min(.35f,distance(p,muzzle)*.0004f),a.aimSeed);
+    Point impact{};
+    if((a.timer-=dt)<=0 && sense.m_bStimulationFull && world->visible(muzzle,p) && attack(a,p,dt,impact)){
         if(hypotf(impact.x-p.x,impact.z-p.z)<18 && impact.y<p.y+16 && world->visible(muzzle,impact)){
             s.health=std::max(0,s.health-7);s.hurt=.25f;
             if(!s.health)s.failed=true;
         }
-        if(!--a.rounds)a.reload=1.5f;
-        a.timer=1.9f;
     }
 }
 }
@@ -397,9 +416,10 @@ float distance(Point a,Point b){
 }
 bool begin(FILE* f,int scene,walk::Collision& map,float* camera){
     cam=camera;world=&map;objects.clear();queue.clear();script::reset();resetShots();
+    client::reset();
     s={};s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f)||memcmp(magic,"EVT2",4)||!fread(guns,sizeof(guns),1,f))return false;
+    if(!fread(magic,4,1,f)||(memcmp(magic,"EVT2",4) && memcmp(magic,"EVT3",4))||!fread(guns,sizeof(guns),1,f))return false;
     for(int i=0;i<2;++i){
         auto& g=guns[i];
         if(g.nMinPerturb<0 || g.nMinPerturb>g.nMaxPerturb || g.nMaxPerturb>1000 ||
@@ -413,6 +433,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera){
     while(size_t bytes=fread(&h,1,sizeof(h),f)){
         if(bytes!=sizeof(h) || h.name[47] || h.type[39] || h.count>64 || objects.size()>=4096)return false;
         Object o{h,{}};
+        if(magic[3]=='3' && !fread(&o.trigger.m_nNumActivations,4,1,f))return false;
         for(unsigned i=0;i<h.count;i++){
             unsigned short len;
             if(!fread(&len,2,1,f)||len>2048)return false;

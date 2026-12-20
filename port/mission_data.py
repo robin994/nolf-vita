@@ -85,7 +85,7 @@ def actors(index, out):
 def weapons(index):
     import re
     data=rez.read(index['ATTRIBUTES/WEAPONS.TXT']).decode('latin1')
-    result=bytearray(b'EVT2')
+    result=bytearray(b'EVT3')
     for gun in ('P38','Dragunov'):
         block=next(b for b in data.split('[') if re.search(r'(?m)^Name\s*=\s*"'+gun+'"',b))
         values=dict(re.findall(r'(?m)^(\w+)\s*=\s*([0-9.]+)',block))
@@ -121,6 +121,8 @@ def logic(index,out):
                     elif k not in ('CleanUpTriggerMsg','OnTriggerMessage','OpenedCommand','DefaultSpawn'):continue
                     props.append(v.encode('latin1'))
                 f.write(struct.pack('<48s40s4fII',name.encode('latin1'),tag.encode('latin1'),*o['Pos'],o['Rotation'][1],int(o.get('ActivationCount',1)),len(props)))
+                limit=int(o.get('NumberOfActivations',1)) if tag=='Trigger' else 0
+                f.write(struct.pack('<i',limit))
                 for v in props:
                     f.write(struct.pack('<H',len(v))+v)
         print(level,'event bytes',(out/(level+'.evt')).stat().st_size)

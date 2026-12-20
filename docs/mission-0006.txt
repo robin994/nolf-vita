@@ -1,0 +1,31 @@
+NOLF Vita 00.06 | Vita3K | 2026-12-20
+Release, verify 16, aggiornamento e VPK della prova manuale prima della correzione della quota di Munroe
+7dfdbad21905e21c553d005bf36b17acd9e5b97f22c91fc8d66286e57cd6dcd6  build/release/NOLF10001.vpk
+3d6281164330d1f42e0dcd0f1a5a4d97d3144d495cd6a4d7c5276aaecb55d9dc  build/verify/NOLF10001.vpk
+0b0cf9bf8117efb9c019677442ac376662af8c06e0b92456227ba2bd62aad132  build/release/NOLF-Vita-00.06-update.zip
+d32abec365cb280b64b0e32750ab2c53f3b26ec9e73fb93ad4f31ea36576628e  build/manual006d.vpk
+VPK ATTRIBUTE2=12
+NOLF_VERIFY:BOOL=OFF
+PROFILE:BOOL=OFF
+VPK ATTRIBUTE2=12
+NOLF_VERIFY:BOOL=ON
+PROFILE:BOOL=OFF
+Prova automatica su build verify dopo correzione quota
+M01 verified [6706, 9091, 4977, 11129] 31903 actions
+cd8203ccfc17a19bb3757ba22d49f07b1733c9c1066e0e065a393d122765daf4  build/grounded006-events.log
+cd8203ccfc17a19bb3757ba22d49f07b1733c9c1066e0e065a393d122765daf4  build/alpha006-events.log
+M01S01 passed actions=6706 pos=2304.0,45.0,-1264.0 phase=5 goal=0 health=100 kills=13 disarmed=0 rescued=0 searches=0 routes=0 exit=1 failed=0 gl=0
+M01S02 passed actions=9091 pos=198.0,-1491.0,2176.0 phase=1 goal=0 health=72 kills=21 disarmed=4 rescued=5 searches=2 routes=2 exit=1 failed=0 gl=0
+M01S03 passed actions=4977 pos=2848.0,-147.0,-2592.0 phase=1 goal=0 health=100 kills=17 disarmed=0 rescued=0 searches=0 routes=0 exit=1 failed=0 gl=0
+M01S04 passed actions=11129 pos=3020.0,-595.0,-5344.0 phase=1 goal=0 health=100 kills=14 disarmed=0 rescued=0 searches=0 routes=0 exit=1 failed=0 gl=0
+M01S01 active=1 ground=1 actors=6 objective=1 nav=1 gl=0
+M01S02 active=1 ground=1 actors=0 objective=0 nav=1 gl=0
+M01S03 active=1 ground=1 actors=28 objective=0 nav=1 gl=0
+M01S04 active=1 ground=1 actors=38 objective=0 nav=1 gl=0
+Prova manuale in M01S01, profilo separato, nessun replay
+walk=1 test=0 groups=203
+renderer=PS Vita version=3421 archive=1 model=1 world=1 texture_bytes=26291904 gl_error=0
+Difesa iniziale completata. Attraversati corridoio e cortile, aperta la porta 12, attivata la seconda difesa. Prova manuale incompleta.
+Occorrenze EXC_BAD_ACCESS
+build/manual006d.log:0
+build/grounded006.log:0
