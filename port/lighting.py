@@ -131,11 +131,11 @@ def convert(idx,level,out):
     center=next(o['Pos'] for o in objects(data) if o.get('SkyObjectName')=='SkyBox')
     batches={}
     up=((0,0,-1),(0,0,1),(0,1,0),(0,-1,0),(0,-1,0),(0,-1,0))
-    def batch(faces,verts,is_sky):
+    def batch(faces,verts,is_sky,door=0,main_world=False):
         for i,((name,axes,flags),corners) in enumerate(faces):
-            if flags&0x14 or len(corners)<3:continue
+            if flags&0x14 or name.endswith("/INVISIBLE.DTX") or len(corners)<3:continue
             if name not in idx:print("Missing",name);continue
-            key=is_sky,name
+            key=(-1 if is_sky else door),name
             if key not in batches:
                 raw=rez.read(idx[name])
                 if raw[:8]!=struct.pack('<Ii',0,-5) or raw[26] not in (0,3,4,5,6):
@@ -145,7 +145,7 @@ def convert(idx,level,out):
                 scale=1<<(raw[28]&15)
                 batches[key]=(scale/w,scale/h,[],[])
             u,v,vertices,indices=batches[key]
-            lit=not is_sky and i in coords
+            lit=main_world and i in coords
             if lit:
                 origin,normal=info[i]
                 # Runtime populates the high three bits from the dominant normal.
@@ -172,20 +172,27 @@ def convert(idx,level,out):
             for j in range(1,len(corners)-1):indices.extend((base,base+j,base+j+1))
     batch(sky,sky_xyz,True)
     sky_count=len(batches)
-    batch(faces,xyz,False)
+    batch(faces,xyz,False,main_world=True)
+    import dynamics
+    door=0
+    for o,polys,points in dynamics.models(data):
+        if o['class']=='Water':continue
+        dynamic=dynamics.moving(o)
+        if dynamic:door+=1
+        batch(polys,points,False,door if dynamic else 0)
     scenery(idx,data,batches,width,height)
     print(level,len(maps),'maps',len(batches),'materials',sky_count,'sky faces')
     with (out/(level+'.lit')).open('wb') as f:
-        f.write(b'DAT2'+(out/(level+'.bin')).read_bytes()[4:20])
+        f.write(b'DAT3'+(out/(level+'.bin')).read_bytes()[4:20])
         f.write(struct.pack('<4I',len(batches),sky_count,width,height))
         f.write(pixels)
-        for (_,name),(_,_,v,indices) in batches.items():
+        for (group,name),(_,_,v,indices) in batches.items():
             path,offset,size=idx[name]
             embed=path.name not in ('NOLF.REZ','NOLF2.REZ')
             if embed:offset=f.tell()+48+32*len(v)+2*len(indices)
             if len(v)>65535 or len(path.name)>31:raise ValueError(name)
             cutout=any(s in name for s in ('/TREE','/PLANT','/BUSH','/IVY','/GRASS'))
-            f.write(struct.pack('<32s4I',b'inline' if embed else path.name.encode(),offset,size,len(v)|(int(cutout)<<31),len(indices)))
+            f.write(struct.pack('<32s4I',b'inline' if embed else path.name.encode(),offset,size,len(v)|(int(cutout)<<31)|(max(0,group)<<16),len(indices)))
             f.write(b''.join(v))
             f.write(struct.pack('<%dH'%len(indices),*indices))
             if embed:f.write(rez.read(idx[name]))

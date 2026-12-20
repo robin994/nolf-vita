@@ -39,3 +39,13 @@ a=weapon.index('void CWeaponMgr::CalculateWeaponPath')
 states=(game/'ObjectDLL/AIHumanState.cpp').read_text()
 a=states.index('void CAIHumanStateAssassinate::Update()')
 (out/'assassinate.inc').write_text(states[a:states.index('\n}',a)+2])
+door=(game/'ObjectDLL/Door.cpp').read_text()
+rotating=(game/'ObjectDLL/RotatingDoor.cpp').read_text()
+def method(text,signature):
+    start=text.index(signature)
+    return text[start:text.index('\n}',start)+2]+'\n'
+(out/'doors.inc').write_text(method(door,'LTFLOAT GetDoorWaveValue(')+
+    method(door,'void Door::CalculateNewPos(')+method(rotating,'LTBOOL RotatingDoor::CalcAngle('))
+sense=(game/'ObjectDLL/AISense.cpp').read_text()
+(out/'sense.inc').write_text(method(sense,'void CAISense::IncreaseStimulation(')+
+    method(sense,'void CAISense::DecreaseStimulation('))

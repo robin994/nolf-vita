@@ -1,10 +1,10 @@
 # NOLF 1 per PS Vita
 
-La build 00.02 avvia un prototipo di *Misfortune in Morocco* a 960×544 con vitaGL. Include quattro scene con una sequenza assistita di combattimenti e obiettivi e un esploratore delle 61 mappe GOTY. Il port del runtime PC è parziale.
+La build 00.03 avvia un prototipo di *Misfortune in Morocco* a 960×544 con vitaGL. Include quattro scene percorribili a piedi e a nuoto e un esploratore delle 61 mappe GOTY. Il port del runtime PC è parziale.
 
 ## Cosa viene eseguito
 
-Il progetto compila per ARM parti di [nolfsrc](https://github.com/nolffan/nolfsrc/tree/f5bdcc130c4bbd71ef9f4ad184f5e697b41b14bb). Oltre al renderer moderno e a CBaseStream, usa il parser dei comandi, CCommandMgr, ObjectivesList, LTVector, il calcolo di CWeaponMgr per la traiettoria e l'aggiornamento dello stato CAIHumanStateAssassinate. Gli adattatori forniscono tempo, bersagli, percorsi e tiro. Il ciclo locale seleziona gli eventi da eseguire dai DAT e orchestra le fasi. Mancano ancora il server e il client completi di LithTech.
+Il progetto compila per ARM parti di [nolfsrc](https://github.com/nolffan/nolfsrc/tree/f5bdcc130c4bbd71ef9f4ad184f5e697b41b14bb). Oltre al renderer moderno e a CBaseStream, usa il parser dei comandi, CCommandMgr, ObjectivesList, LTVector, il calcolo di CWeaponMgr per la traiettoria, lo stato CAIHumanStateAssassinate, le routine di CAISense per la percezione e le funzioni di movimento di Door e RotatingDoor. Gli adattatori forniscono tempo, bersagli, percorsi e tiro. Il ciclo locale seleziona gli eventi da eseguire dai DAT e orchestra le fasi. Mancano ancora il server e il client completi di LithTech.
 
 Per la prima missione il convertitore genera quattro file .lit con le superfici di PhysicsBSP, la prima immagine di LightAnim_BASE, una seconda coppia di coordinate UV, il cielo e gli oggetti statici risolvibili. I file .evt contengono comandi, punti della mappa e parametri da WEAPONS.TXT. Le pose vengono calcolate dai pesi dei modelli ABC e dalle gerarchie di ossa e interpolate tra fotogrammi su Vita. Le armi in mano agli avversari usano il punto RightHand. La variante del modello e l'arma dei singoli nemici possono differire dal PC.
 
@@ -12,8 +12,8 @@ Per la prima missione il convertitore genera quattro file .lit con le superfici 
 |---|---:|---:|---|
 | M01S01 | 5.012 | 47 | Difesa di Munroe, appartamento 12 e uscita |
 | M01S02 | 13.163 | 195 | Hotel, cariche, guardie e ostaggi |
-| M01S03 | 15.007 | 89 | Inseguimento e ritorno all'uscita |
-| M01S04 | 12.282 | 33 | Rovine e costa |
+| M01S03 | 15.007 | 89 | Inseguimento e risposta di dialogo |
+| M01S04 | 12.282 | 33 | Rovine, pozzo, grotta sommersa e costa |
 
 Il cielo usa le cinque facce disponibili in M01S01 e M01S02. SNOW_DN.DTX manca nell'indice. In M01S02 quattro superfici usano uno sprite ancora escluso. Le ombre dinamiche, le luci animate, alcuni oggetti mobili e la simulazione dell'acqua restano incompleti.
 
@@ -30,7 +30,7 @@ python3 port/import_source.py "/percorso/nolfsrc-f5bdcc130c4bbd71ef9f4ad184f5e69
 
 L'importatore verifica lo SHA-256 dello ZIP e preserva i sorgenti in upstream/nolf. La build genera i file adattati in build/generated. Le dipendenze esterne della build Windows non sono incluse nel download. Il convertitore verifica i sette REZ contro il manifest GOTY Europa e genera 61 coppie di file .bin e .col. Le texture sono lette direttamente dai due REZ principali tramite offset specifici di quella versione.
 
-Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
+La 00.03 richiede nuovi file .lit, .col e .evt. Aggiornare insieme il VPK e la cartella dati. Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
 
 ## Comandi
 
@@ -40,11 +40,12 @@ Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/da
 | L / R | Mirare / sparare |
 | Quadrato / triangolo | Ricaricare / alternare Dragunov e P38 |
 | Croce | Interagire, riprovare o passare alla scena successiva |
-| Cerchio | Spostamento assistito verso l'obiettivo corrente |
+| Cerchio | Saltare o risalire in acqua |
+| Sinistra | Immergersi |
 | Destra | Mostrare o nascondere obiettivo persistente e indicatori di aiuto |
-| Su / giù | Selezionare direttamente una mappa, azzerando lo stato della scena |
+| Su / giù | Solo in esplorazione, selezionare una mappa, azzerando lo stato della scena |
 | SELECT | Alternare missione ed esplorazione, ricaricando la scena |
-| START | Uscire e salvare frames.csv |
+| START | Uscire |
 
 Nell'esploratore, quadrato alterna mappa e modello, triangolo sospende la rotazione, sinistra e destra cambiano il dettaglio, croce mostra la texture del menu. L e R controllano la quota quando non è disponibile il pavimento.
 
@@ -52,9 +53,18 @@ Nell'esploratore, quadrato alterna mappa e modello, triangolo sospende la rotazi
 
 La prima scena inizia dopo l'introduzione. Le ondate sono ridotte, i tempi di attacco e le riserve di munizioni sono adattati e i nemici generici usano una logica di tiro semplificata. Il sistema riproduce i suoni di sparo delle due armi. Restano da integrare dialoghi, musica, filmati, salvataggi e continuità dell'inventario. I passaggi tra scene ripristinano vita e munizioni.
 
-Alcune destinazioni restano irraggiungibili a piedi. Usare Cerchio quando appare Travel assist e Croce per interagire. Lo spostamento cerca un punto di appoggio con linea visiva libera. Alle rovine di M01S04 posiziona il giocatore sopra il fondale in attesa del nuoto. Questo percorso verifica solo una parte delle condizioni di missione. Il contatore di M01S02 si attiva dopo nove eventi tra disinneschi e salvataggi. Nel test si disinnescano otto cariche e si libera un ostaggio eliminando due guardie. L'uscita di M01S04 termina il prototipo.
+## Percorso di Misfortune in Morocco
+
+1. Proteggere Munroe alla prima finestra. Dopo le due ondate attraversare il corridoio e scendere le scale. Aprire le porte con Croce. Nell’appartamento 12 spostarsi lungo la finestra per avere una linea di tiro libera tra le imposte. Raggiungere l’uscita.
+2. Sparare alla serratura del cancello. Il comando della cerniera apre entrambe le ante. Raggiungere la hall. Il contatore richiede nove eventi in totale tra disinneschi con Croce e salvataggi degli ostaggi.
+3. Raggiungere il punto dell’inseguimento e scegliere con Croce di proseguire verso la costa. Il dialogo è ridotto a questa scelta.
+4. Raggiungere le rovine, entrare nel pozzo, immergersi sotto il bordo di pietra, attraversare la grotta e risalire con Cerchio sulla sponda opposta. Proseguire fino alla costa.
+
+La conversione conserva 72 oggetti mobili nei quattro DAT. La geometria visibile condivide la trasformazione con la collisione. Il riferimento fireFX è invisibile nel DAT. Le porte usano volumi rettangolari orientati. Il giocatore usa una colonna con gravità, gradini e galleggiamento. La percezione delle guardie usa i parametri SeeEnemy del gioco, con consapevolezza di base fissa. Mancano ancora navigazione tattica completa, interazioni generiche tra oggetti e tutte le varianti di script del PC.
 
 ## Verifiche
+
+Il [test host 00.03](docs/mission-0003.txt) in tests/mission.cpp cerca percorsi su una copia delle collisioni. Esegue gli spostamenti sulla mappa effettiva con Collision::advance, mira e usa le interazioni tramite mission::frame. I percorsi automatici e la mira del test sono esclusi dal VPK. Ogni scena viene inizializzata separatamente. La verifica non copre il pad, il passaggio tra scene in vitaGL o una partita completa su console. Vita3K ha caricato la scena iniziale con due EXC_BAD_ACCESS nel log.
 
 Il [replay assistito 00.02](docs/vita3k-mission-0002.txt) ha raggiunto quattro uscite in Vita3K, con nove eliminazioni nella prima scena e due nella seconda. La terza e la quarta verificano solo i passaggi tra obiettivi. Il VPK provato ha SHA-256 `7b6008f2e5f108f038e22c38309fd228ceaa05ebd392f4b4907d7223d2f4010d`. Il log dell'emulatore riporta 79 righe EXC_BAD_ACCESS, anche se il replay ha raggiunto la schermata finale. Non è stata verificata la stabilità su console. Il suggerimento X Continue può restare visibile anche alla fine del prototipo.
 
@@ -64,10 +74,9 @@ Il [registro della precedente build 00.01 su Vita3K](docs/vita3k-levels.txt) rip
 
 I file facoltativi nella directory dati attivano diagnostiche distinte. Usarne uno per volta, salvo bench.flag che può accompagnare gli altri.
 
-- `mission.flag` attiva un replay assistito che mira e spara automaticamente, usa lo spostamento assistito e registra le transizioni in replay.log. Rimuoverlo per giocare manualmente.
 - `walk.flag` riproduce gli input per 180 frame iniziali in M01S01. Le coordinate vengono registrate in walk.log.
 - `tour.flag` passa alla mappa successiva ogni dieci frame. Il log levels.log si accumula tra avvii. Questo test interrompe il percorso di walk.flag.
-- `bench.flag` termina dopo 180 frame iniziali e 3600 campioni. Senza flag si resta nella scena fino a START. Si conservano al massimo 3600 campioni. `python3 report.py frames.csv` misura ciclo CPU e intervalli di vblank. La frequenza non dimostra i frame nuovi presentati dalla GPU.
+- Solo nella build profile, `bench.flag` termina dopo 180 frame iniziali e 3600 campioni. Senza flag si resta nella scena fino a START. Si conservano al massimo 3600 campioni. `python3 report.py frames.csv` misura ciclo CPU e intervalli di vblank. La frequenza non dimostra i frame nuovi presentati dalla GPU.
 
 Per [psp2-tooling](https://github.com/Grarak/psp2-tooling) in futuro eseguire `./build.sh profile` e conservare build/profile con ELF, SELF, VPK e SHA256SUMS. Sul sistema Linux con DECI4P già attivo, installare quel VPK e durante l'esecuzione usare `./capture.sh /path/to/psp2-tooling /path/to/session build/run-001`. Il quarto core è solo sondato tramite affinità. Nessuna cattura CPU o Razor su console è disponibile.
 

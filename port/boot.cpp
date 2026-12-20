@@ -160,21 +160,14 @@ extern "C" void draw_frame(unsigned buttons,int lx,int ly,int rx,int ry) {
         FILE* flag=fopen("ux0:data/NOLF10001/tour.flag","rb");
         tour=flag!=nullptr;
         play::start();
-        FILE* replayFile=fopen("ux0:data/NOLF10001/mission.flag","rb");
-        play::regression=replayFile && play::active;
-        if(replayFile)fclose(replayFile);
         if (flag) fclose(flag);
-    }
-    if(play::regression && play::active){
-        lx=ly=rx=ry=0;
-        play::control(buttons,press,dt);
     }
     ++tourFrame;
     bool advance=tour && tourFrame%10==0 && tourFrame/10<levelCount;
     bool toggle=press&SCE_CTRL_SELECT;
     if(toggle)play::explore=!play::explore;
     bool resume=play::active && (press&SCE_CTRL_CROSS) && (mission::s.failed || (mission::s.exit && level<3));
-    if (toggle || resume || advance || (press&(SCE_CTRL_UP|SCE_CTRL_DOWN))) {
+    if (toggle || resume || advance || (play::explore && (press&(SCE_CTRL_UP|SCE_CTRL_DOWN)))) {
         glFinish();
         free_world();
         if(resume){if(!mission::s.failed)++level;}
@@ -189,13 +182,10 @@ extern "C" void draw_frame(unsigned buttons,int lx,int ly,int rx,int ry) {
         if(press&SCE_CTRL_RIGHT)play::assist=!play::assist;
         zoom=(buttons&SCE_CTRL_LTRIGGER)?(state.gun?4.f:1.6f):1.f;
         if(state.failed || state.exit)dt=0;
-        if((press&SCE_CTRL_CIRCLE) && mission::approach()){
-            tilt=0;walking=state.grounded;
-        }
         state.spread=zoom>1 ? 0.f : std::min(1.f,.25f+fabsf(axis(lx))+fabsf(axis(ly)));
         float kick=state.recoil;
         tilt+=kick;
-        draw_world(0,lx,ly,rx,ry,dt);
+        draw_world(buttons,lx,ly,rx,ry,dt);
         int shot=mission::frame(dt,tilt,buttons&SCE_CTRL_RTRIGGER,press&SCE_CTRL_SQUARE,press&SCE_CTRL_TRIANGLE,press&SCE_CTRL_CROSS);
         if(shot>=0)play::sound=shot;
         walking=state.grounded;

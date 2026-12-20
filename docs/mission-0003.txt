@@ -1,0 +1,29 @@
+00.03 - host, ASan + UBSan
+wall 1165.6 301.0 0.0
+corridor 859.8 303.0 72.0
+scene 1 actors=6 goal=5001 ground=1 pos=688 301 -240
+phase=5 kills=9 goal=5006
+scene 1 done hp=100 kills=13 disarmed=0 rescued=0
+scene 2 actors=0 goal=5011 ground=1 pos=4902 -1747 4799
+scene 2 done hp=79 kills=21 disarmed=4 rescued=5
+scene 3 actors=28 goal=5012 ground=1 pos=224 269 -352
+scene 3 done hp=100 kills=17 disarmed=0 rescued=0
+scene 4 actors=38 goal=5013 ground=1 pos=-14208 556 -23424
+water -4864 -1267 -6240 1
+scene 4 done hp=100 kills=14 disarmed=0 rescued=0
+M01S01.lit 203 materials 5 sky 7 cutouts
+M01S02.lit 340 materials 5 sky 9 cutouts
+M01S03.lit 332 materials 6 sky 9 cutouts
+M01S04.lit 221 materials 6 sky 3 cutouts
+10 meshes, 30 clips verified
+
+Vita3K - avvio, nessun replay
+e93a6ee5dbf2956d7ea5893df32ced7979f488684d3a14edeafb840b2c863879  NOLF10001.vpk
+walk=1 test=0 groups=203
+renderer=PS Vita version=3421 archive=1 model=1 world=1 texture_bytes=27692608 gl_error=0
+M01S01 active=1 ground=1 actors=6 objective=1 gl=0
+Unhandled EXC_BAD_ACCESS at pc 0x00000105a9a140
+[11:36:47.853] |C| [handle_access_violation]: Unhandled write protected region was valid. Address=0x626A5018
+--
+Unhandled EXC_BAD_ACCESS at pc 0x00000105a99464
+[11:36:48.016] |C| [handle_access_violation]: Unhandled write protected region was valid. Address=0x624A4010

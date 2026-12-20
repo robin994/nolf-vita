@@ -103,7 +103,7 @@ def logic(index,out):
             f.write(weapons(index))
             for o in objects(data):
                 tag=o['class']
-                if not (tag.startswith('AI_') or tag in ('Trigger','Switch','CinematicTrigger','TeleportPoint','Spawner','AINode','ExitTrigger')):
+                if not (tag.startswith('AI_') or o.get('OpenedCommand') or tag in ('Trigger','Switch','CinematicTrigger','TeleportPoint','Spawner','AINode','ExitTrigger')):
                     continue
                 name=o['Name'].lower()
                 props=[]

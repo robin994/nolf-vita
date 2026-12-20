@@ -1,15 +1,16 @@
 #pragma once
+#include "doors.hpp"
 #include <cmath>
 #include <cstdio>
 #include <vector>
 #include <algorithm>
 
 namespace walk {
-struct Point {float x,y,z;};
+
 struct Triangle {Point a,b,c;};
 static_assert(sizeof(Triangle)==36);
 class Collision {
-    static constexpr int side=64;
+    static constexpr int side=192;
     static constexpr float cell=192;
     std::vector<Triangle> triangles;
     std::vector<unsigned> grid[side*side];
@@ -22,12 +23,47 @@ class Collision {
         return u*u+v*v;
     }
 public:
+    std::vector<Leaf> doors;
+    std::vector<Box> liquids;
+    struct Body {float vy=0;bool airborne=false,swimming=false;} body;
+    bool blocked(Point p)const{
+        for(auto& d:doors)if(d.blocks(p))return true;
+        return false;
+    }
+    Leaf* nearDoor(Point p){
+        Leaf* found=nullptr;
+        float range=100;
+        for(auto& door:doors){
+            if(!door.data.interactive)continue;
+            auto& box=door.data.box;
+            if(p.y<box.lo.y-10 || p.y>box.hi.y+10)continue;
+            float d=door.range(p);
+            if(d<range){found=&door;range=d;}
+        }
+        return found;
+    }
+    void request(Leaf& door,bool opening,Point player){
+        door.request(opening,player);
+        if(door.data.link[0] && !door.data.locked)
+            for(auto& d:doors)if(!strcmp(d.data.name,door.data.link))d.request(opening,player);
+    }
+    void message(const char* name,const char* msg,Point player){
+        for(auto& door:doors)if(!strcmp(door.data.name,name)){
+            if(!strcmp(msg,"unlock"))door.data.locked=0;
+            if(!strcmp(msg,"lock"))door.data.locked=1;
+            if(!strcmp(msg,"trigger") || !strcmp(msg,"triggeropen"))request(door,true,player);
+            if(!strcmp(msg,"triggerclose"))request(door,false,player);
+        }
+    }
+    unsigned rayCount=0;
     bool visible(Point from,Point to) const {
+        for(auto& d:doors)if(d.intersects(from,to))return false;
         auto sub=[](Point a,Point b){return Point{a.x-b.x,a.y-b.y,a.z-b.z};};
         auto cross=[](Point a,Point b){return Point{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};};
         auto dot=[](Point a,Point b){return a.x*b.x+a.y*b.y+a.z*b.z;};
         Point d=sub(to,from);
-        for (const auto& [a,b,c]:triangles) {
+        for (unsigned i=0;i<rayCount;i++) {
+            const auto& [a,b,c]=triangles[i];
             Point e=sub(b,a),f=sub(c,a),h=cross(d,f);
             float det=dot(e,h);
             if (fabsf(det)<.00001f) continue;
@@ -47,6 +83,19 @@ public:
         if (fread(&n,4,1,f)!=1 || n>50000 || n==0) return false;
         triangles.resize(n);
         if (fread(triangles.data(),sizeof(Triangle),n,f)!=n) return false;
+        body={};doors.clear();liquids.clear();
+        rayCount=n;
+        unsigned header[4];
+        size_t bytes=fread(header,1,16,f);
+        if(bytes){
+            if(bytes!=16 || header[3]>n || header[0]!=0x324e5944 || header[1]>128 || header[2]>64)return false;
+            rayCount-=header[3];
+            doors.resize(header[1]);liquids.resize(header[2]);
+            for(auto& d:doors){
+                if(!fread(&d.data,sizeof(DoorData),1,f) || d.data.name[47] || d.data.link[47] || d.data.wave>3)return false;
+            }
+            for(auto& b:liquids)if(!fread(&b,sizeof(Box),1,f))return false;
+        }
         for (auto& cells:grid) cells.clear();
         unsigned entries=0;
         for (unsigned i=0;i<n;++i) {
@@ -70,8 +119,8 @@ public:
             float dx=b.x-a.x,dz=b.z-a.z,ex=c.x-a.x,ez=c.z-a.z;
             float det=dx*ez-ex*dz;
             if (fabsf(det)<.01f) {
-                if (std::max({a.y,b.y,c.y})>feet+15 &&
-                    std::min({segment(x,z,a,b),segment(x,z,b,c),segment(x,z,c,a)})<16*16)
+                if (std::min({a.y,b.y,c.y})<feet+86 && std::max({a.y,b.y,c.y})>feet+19 &&
+                    std::min({segment(x,z,a,b),segment(x,z,b,c),segment(x,z,c,a)})<12*12)
                     return false;
                 continue;
             }
@@ -79,10 +128,11 @@ public:
             float v=((z-a.z)*dx-(x-a.x)*dz)/det;
             if (u<-.00001f || v<-.00001f || u+v>1.00001f) continue;
             float h=a.y+u*(b.y-a.y)+v*(c.y-a.y);
-            if (h>feet+15 && h<feet+88) return false;
-            if (h<=feet+15) ground=std::max(ground,h);
+            if (h>feet+19 && h<feet+88) return false;
+            if (h<=feet+19) ground=std::max(ground,h);
         }
         if (ground<feet-35) return false;
+        if(blocked({x,ground+45,z}))return false;
         y=ground+45;
         return true;
     }
@@ -105,6 +155,61 @@ public:
             }
         }
         return false;
+    }
+    // Follow the ground on stairs, integrate vertical motion over gaps.
+    // Test each axis in short substeps, including the head and feet.
+    void advance(float* p,float dx,float dz,float dt,bool jump,bool dive=false){
+        if(dt<=0)return;
+        int n=std::max(1,int(ceilf(dt*120)));
+        float step=dt/n;
+        for(int i=0;i<n;++i){
+            body.swimming=false;
+            for(auto& b:liquids)if(p[0]>=b.lo.x && p[0]<=b.hi.x && p[2]>=b.lo.z && p[2]<=b.hi.z &&
+                    p[1]>=b.lo.y && p[1]<b.hi.y+25){body.swimming=true;break;}
+            if(body.swimming){
+                body.vy=jump?410:dive?-175:0;
+                body.airborne=true;
+            }else if(jump && !body.airborne && !i){
+                body.vy=630;body.airborne=true;
+            }
+            auto tryAxis=[&](float x,float z){
+                float y=p[1];
+                if(!body.airborne && stand(x,z,y)){p[0]=x;p[1]=y;p[2]=z;return;}
+                if(!clearColumn(x,z,p[1]))return;
+                p[0]=x;p[2]=z;body.airborne=true;
+            };
+            if(dx)tryAxis(p[0]+dx/n,p[2]);
+            if(dz)tryAxis(p[0],p[2]+dz/n);
+            if(!body.airborne)continue;
+            if(!body.swimming)body.vy=std::max(-900.f,body.vy-1320*step);
+            float next=p[1]+body.vy*step;
+            if(clearColumn(p[0],p[2],next)){p[1]=next;continue;}
+            if(body.vy<=0){
+                float y=p[1];
+                if(stand(p[0],p[2],y))p[1]=y;
+                body.airborne=false;
+            }
+            body.vy=0;
+        }
+    }
+    bool clearColumn(float x,float z,float y) const{
+        if(blocked({x,y,z}))return false;
+        for(unsigned id:grid[bin(x)*side+bin(z)]){
+            auto& [a,b,c]=triangles[id];
+            if(std::max({a.y,b.y,c.y})<=y-44.9f || std::min({a.y,b.y,c.y})>=y+41)continue;
+            float dx=b.x-a.x,dz=b.z-a.z,ex=c.x-a.x,ez=c.z-a.z;
+            float det=dx*ez-ex*dz;
+            if(fabsf(det)<.01f){
+                if(std::min({segment(x,z,a,b),segment(x,z,b,c),segment(x,z,c,a)})<144)return false;
+                continue;
+            }
+            float u=((x-a.x)*ez-(z-a.z)*ex)/det;
+            float v=((z-a.z)*dx-(x-a.x)*dz)/det;
+            if(u<-.00001f || v<-.00001f || u+v>1.00001f)continue;
+            float h=a.y+u*(b.y-a.y)+v*(c.y-a.y);
+            if(h>y-44.9f && h<y+41)return false;
+        }
+        return true;
     }
     void move(float* camera,float dx,float dz) const {
         int steps=1+int(std::max(fabsf(dx),fabsf(dz))/6);

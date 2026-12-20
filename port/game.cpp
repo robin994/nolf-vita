@@ -43,7 +43,7 @@ void activate(const string& name){
 }
 void place(Point p,float yaw){
     cam[0]=p.x;cam[1]=p.y;cam[2]=p.z;cam[3]=yaw;
-    s.grounded=world->spawn(cam);
+    world->body={};s.grounded=world->spawn(cam);
 }
 Actor* actor(const string& n){
     for(auto it=s.actors.rbegin();it!=s.actors.rend();++it)if(it->name==n && it->hp)return &*it;
@@ -69,11 +69,14 @@ void route(Actor& a,string list){
     a.goal=a.pos;
 }
 void dispatch(const string& n,const string& m){
+    world->message(n.c_str(),m.c_str(),{cam[0],cam[1],cam[2]});
     if(n=="player"){
         char action[24]; int id;
         if(sscanf(m.c_str(),"objective %23s %d",action,&id)==2)script::objective(action,id);
         if(starts(m,"missionfailed"))s.failed=true;
-        if(starts(m,"teleport "))if(auto o=findObj(m.substr(9)))place(o->h.pos,o->h.yaw);
+        // Skip cutscene staging moves after control has been handed to Cate.
+        if(starts(m,"teleport ") && !s.phase && !s.time && (s.scene==1 || s.scene==2 || s.scene==3))
+            if(auto o=findObj(m.substr(9)))place(o->h.pos,o->h.yaw);
     }else if(n=="exit" && m=="trigger")s.exit=true;
     else if(m=="trigger" || (m=="on" && n=="cinema8")){
         auto o=findObj(n);
@@ -82,6 +85,9 @@ void dispatch(const string& n,const string& m){
         auto o=findObj(n);
         if(o && !o->cmds.empty()){
             char name[48];
+            if(n=="spawn24")activate("shutter3");
+            if(n=="spawn25")activate("shutter4");
+            if(n=="spawn26")activate("shutter5");
             if(sscanf(o->cmds.front().c_str(),"%*s Name %47[^; ]",name)==1)add(lower(name),o->h.pos,0,true);
         }
     }else if(starts(m,"teleport ")){
@@ -111,19 +117,19 @@ void phase(int next){
         case 0:
             populate("diplomat1",1);
             for(char i='1';i<='5';i++)populate(string("bystander")+i,i=='2'?6:i=='4'?7:2);
-            activate("cinema2");
+            activate("cinema2");script::run("msg vwindow1 trigger");
             break;
         case 1:activate("first");break;
         case 2:
             if(auto a=actor("diplomat1"))a->hp=0;
             populate("diplomat2",1);
-            place({672,301,-240},4.71239f);
+
             script::run("msg diplomat2 (goto pts=path17,path9,path7,path8 move=walk)");
             activate("third");activate("third1");break;
         case 3:activate("trigger8");target="trigger3";break;
         case 4:
             activate("trigger3");populate("diplomat3",1);
-            place({3544,29,-392},1.5708f);
+
             activate("fourth0");
             script::run("delay 6 (msg fourth trigger);delay 12 (msg fourth trigger)");
             break;
@@ -131,7 +137,7 @@ void phase(int next){
         }
     }else if(s.scene==2){
         if(!next){activate("clean1");target="c2trigger";}
-        else {activate("c2trigger");activate("clean2");}
+        else {activate("c2trigger");activate("camera2");}
     }else if(s.scene==3){
         if(!next){
             for(auto& o:objects)if(strstr(o.h.name,"thug") && starts(o.h.type,"AI_BAD"))add(o.h.name,o.h.pos,3);
@@ -139,8 +145,7 @@ void phase(int next){
         }else {activate("toolate");target="leave";}
     }else if(!next){
         for(auto& o:objects)if(starts(o.h.type,"AI_BAD"))add(o.h.name,o.h.pos,3);
-        script::run("msg player (teleport m1tp)");
-        activate("clean");target="foundruinstrigger";
+        activate("cinema1");target="foundruinstrigger";
     }else {activate("foundruinstrigger");target="trigger0";}
     drain();
 }
@@ -158,6 +163,12 @@ void interact(bool use){
                 best=distance(eye(),a.pos);s.mark=a.pos;s.marked=true;
             }
         }
+    }
+    if(s.scene==3 && s.phase==1){
+        // conv6 reply 9016 targets leave, a dialogue branch outside the playable BSP.
+        s.hint="X  Head directly to the coast";
+        if(use){activate("leave");drain();}
+        return;
     }
     auto o=target.empty()?nullptr:findObj(target);
     if(!o || (s.scene==1 && s.phase==3 && !script::has(5010)))return;
@@ -177,6 +188,18 @@ void interact(bool use){
 void shoot(float pitch){
     auto& gun=guns[s.gun];
     Point p=eye(),dir=trajectory(gun,cam[3],pitch,s.spread);
+    if(s.scene==2 && !s.phase){
+        for(auto& door:world->doors)if(!strcmp(door.data.name,"hinge")){
+            auto b=door.data.box;
+            Point lock={(b.lo.x+b.hi.x)/2,(b.lo.y+b.hi.y)/2,(b.lo.z+b.hi.z)/2};
+            float x=lock.x-p.x,y=lock.y-p.y,z=lock.z-p.z;
+            float t=x*dir.x+y*dir.y+z*dir.z;
+            if(t>0 && t<1000 && x*x+y*y+z*z-t*t<24*24){
+                activate("lock1");
+                return;
+            }
+        }
+    }
     float best=gun.range;
     Actor* hit=nullptr;
     for(auto& a:s.actors)if(a.hp){
@@ -256,6 +279,32 @@ struct CAIHumanStateAssassinate:LocalState {
 };
 #include "assassinate.inc"
 
+// Adapt the SeeEnemy parameters in ATTRIBUTES/AIBUTES.TXT to AISense.cpp.
+using LTFLOAT=float;
+using std::min;
+template<class T>T Min(T a,T b){return std::min(a,b);}
+template<class T>T Max(T a,T b){return std::max(a,b);}
+struct CAISense {
+    float& m_fStimulation;
+    struct Range {float GetMin(){return .5f;}float GetMax(){return 1.f;}} m_rngStimulationThreshhold;
+    static constexpr float m_fStimulationIncreaseRateAlert=2.5f,m_fStimulationIncreaseRateUnalert=.8f;
+    static constexpr float m_fStimulationDecreaseRateAlert=.125f,m_fStimulationDecreaseRateUnalert=.5f;
+    bool m_bStimulationFull=false,m_bStimulationPartial=false,m_bIncreasedStimulation=false;
+    CAISense *m_pAI=this;
+    explicit CAISense(float& value):m_fStimulation(value){}
+    CAISense* GetAI(){return this;}
+    CAISense* GetSenseMgr(){return this;}
+    bool IsAlert(){return m_fStimulation>=.5f;}
+    float GetAwareness(){return .5f;}
+    void IncreaseStimulation(float,float);
+    void DecreaseStimulation(float,float);
+};
+#define _ASSERT(x) ((void)0)
+#define LTTRUE true
+#include "sense.inc"
+#undef LTTRUE
+#undef _ASSERT
+
 void think(Actor& a,float dt){
     Follow path{a,dt};
     if(a.assassin){
@@ -267,14 +316,20 @@ void think(Actor& a,float dt){
     if(path.IsSet()){path.Update();return;}
     if(!a.hostile())return;
     Point p=eye();
+    Point muzzle=a.pos;muzzle.y+=23;
+    if((a.visionCheck-=dt)<=0){
+        a.seesPlayer=distance(muzzle,p)<980 && world->visible(muzzle,p);
+        a.visionCheck=.15f;
+    }
+    CAISense sense(a.stimulation);
+    if(!a.seesPlayer){sense.DecreaseStimulation(dt,1);return;}
+    sense.IncreaseStimulation(dt,1);
+    if(!sense.IsAlert())return;
     a.yaw=atan2f(p.x-a.pos.x,p.z-a.pos.z);
-    if(distance(a.pos,p)<980 && (a.timer-=dt)<=0){
-        Point muzzle=a.pos;muzzle.y+=23;
-        if(world->visible(muzzle,p)){
-            s.health=std::max(0,s.health-7);s.hurt=.25f;
-            if(!s.health)s.failed=true;
-            a.timer=1.9f;
-        }else a.timer=.45f;
+    if((a.timer-=dt)<=0 && sense.m_bStimulationFull && world->visible(muzzle,p)){
+        s.health=std::max(0,s.health-7);s.hurt=.25f;
+        if(!s.health)s.failed=true;
+        a.timer=1.9f;
     }
 }
 }
@@ -317,35 +372,8 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera){
     }
     if(ferror(f) || !findObj(scene==4?"clean":"clean1"))return false;
     phase(0);
+    if(!s.grounded)s.failed=true;
     return true;
-}
-// Temporary traversal aid for maps with missing lifts, doors and ladders.
-// Only move to a stable, visible point. The caller still has to interact.
-bool approach(){
-    if(!s.marked || s.failed || s.exit)return false;
-    if(target=="foundruinstrigger"){
-        // The trigger is above the sea bed. Swimming is still missing.
-        cam[0]=s.mark.x;cam[1]=s.mark.y-25;cam[2]=s.mark.z+96;cam[3]=3.141593f;
-        s.grounded=false;
-        return true;
-    }
-    float radius=starts(target,"charge")?112:176;
-    for(float r=radius;r>=16;r-=16){
-        for(int i=0;i<16;++i){
-            float angle=i*.39269908f;
-            float x=s.mark.x+r*sinf(angle),z=s.mark.z+r*cosf(angle);
-            for(float dh:{0.f,24.f,-24.f,48.f,-48.f,72.f,-72.f,96.f,-96.f,-120.f,-144.f,-168.f,-192.f}){
-                float y=s.mark.y+dh;
-                if(!world->stand(x,z,y))continue;
-                Point p{x,y+25,z};
-                if(distance(p,s.mark)>(s.scene==4?210:radius+17) || !world->visible(p,s.mark))continue;
-                cam[0]=x;cam[1]=y;cam[2]=z;cam[3]=atan2f(s.mark.x-x,s.mark.z-z);
-                s.grounded=true;
-                return true;
-            }
-        }
-    }
-    return false;
 }
 int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
     if(s.failed || s.exit)return -1;
@@ -373,7 +401,24 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
         if((s.phase==0 && s.time>5) || (s.phase==1 && s.time>13) ||
            (s.phase==2 && s.time>19) || (s.phase==4 && s.time>13))phase(s.phase+1);
     }
+    Point player{cam[0],cam[1],cam[2]};
+    if(s.scene==1){
+        auto t=findObj("trigger11");
+        if(t && !t->hits && distance(t->h.pos,player)<80){activate("trigger11");drain();}
+    }
+    for(auto& d:world->doors){
+        d.update(dt,player);
+        if(d.openedEvent())activate(d.data.name);
+    }
+    drain();
     interact(use);
+    if(!s.exit && !*s.hint){
+        if(auto d=world->nearDoor(player)){
+            s.hint=d->data.locked?"Locked":d->open?"X  Close":"X  Open";
+            if(use)world->request(*d,!d->open,player);
+        }
+    }
+    if(s.exit || s.failed){s.hint="";s.marked=false;}
     s.goal=0;
     for(int id:{5010,5006,5001,5011,5005,5012,5013,5014})if(script::has(id)){s.goal=id;break;}
     return sound;

@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #define DIR "ux0:data/" TITLE_ID
+#ifdef NOLF_PROFILE
 enum { CORE3 = SCE_KERNEL_CPU_MASK_SYSTEM, WARMUP = 180, COUNT = 3600 };
 static struct { uint32_t submit, swap, blanks; } frames[COUNT];
 
@@ -28,6 +29,7 @@ static int probe_core(void) {
     return rc < 0 ? rc : result;
 }
 
+#endif
 int boot_renderer(void);
 void draw_frame(unsigned,int,int,int,int);
 void present(void);
@@ -35,10 +37,13 @@ void shutdown_renderer(void);
 
 
 int main(void) {
+#ifdef NOLF_PROFILE
     int mask = probe_core();
+#endif
     sceIoMkdir(DIR, 0777);
     vglInitExtended(2 * 1024 * 1024, 960, 544, 16 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE);
     if (!boot_renderer()) return 2;
+#ifdef NOLF_PROFILE
     FILE *flag = fopen(DIR "/bench.flag","rb");
     int benchmark = flag != NULL;
     if (flag) fclose(flag);
@@ -46,12 +51,18 @@ int main(void) {
     uint64_t start = sceKernelGetProcessTimeWide();
     int n = 0;
     for (unsigned i = 0; !benchmark || i < WARMUP + COUNT; ++i) {
+#else
+    for (;;) {
+#endif
         SceCtrlData pad = {0};
         if (sceCtrlPeekBufferPositive(0, &pad, 1) <= 0) pad.lx=pad.ly=pad.rx=pad.ry=128;
         if (pad.buttons & SCE_CTRL_START) break;
         draw_frame(pad.buttons,(int)pad.lx-128,(int)pad.ly-128,(int)pad.rx-128,(int)pad.ry-128);
+#ifdef NOLF_PROFILE
         uint64_t mid = sceKernelGetProcessTimeWide();
+#endif
         present();
+#ifdef NOLF_PROFILE
         unsigned now = sceDisplayGetVcount();
         uint64_t end = sceKernelGetProcessTimeWide();
         if (i >= WARMUP && n < COUNT) {
@@ -61,8 +72,10 @@ int main(void) {
         }
         start = end;
         prev = now;
+#endif
     }
     shutdown_renderer();
+#ifdef NOLF_PROFILE
     FILE *f = fopen(DIR "/frames.csv", "w");
     if (!f) return 1;
     fprintf(f, "submit_us,swap_us,vblanks,affinity\n");
@@ -70,4 +83,7 @@ int main(void) {
         fprintf(f, "%u,%u,%u,%d\n", (unsigned)frames[i].submit,
                 (unsigned)frames[i].swap, (unsigned)frames[i].blanks, mask);
     return fclose(f) != 0;
+#else
+    return 0;
+#endif
 }

@@ -12,9 +12,17 @@ def fields(f,fmt):
 
 def scene(n):
     path=root/f'M01S0{n}.lit'
+    with path.with_suffix('.col').open('rb') as f:
+        triangles,=fields(f,'I')
+        f.seek(36*triangles,1)
+        tag,doors,water,blockers=fields(f,'4sIII')
+        assert tag==b'DYN2' and doors in range(1,129) and blockers<=triangles
+        names=[fields(f,'48s124x')[0].rstrip(b'\0') for _ in range(doors)]
+        assert len(f.read())==24*water
+    rendered=set()
     with path.open('rb') as f:
         magic,count,sky,width,height=fields(f,'4s16x4I')
-        assert magic==b'DAT2' and 0<sky<count<=384
+        assert magic==b'DAT3' and 0<sky<count<=384
         assert width in (1024,2048) and height==1024
         f.seek(width*height*4,1)
         foliage=0
@@ -22,7 +30,11 @@ def scene(n):
             name,offset,size,nv,ni=fields(f,'32s4I')
             name=name.rstrip(b'\0').decode()
             foliage+=nv>>31
-            nv&=0x7fffffff
+            door=(nv>>16)&32767
+            if door:
+                assert i>=sky and door<=doors
+                rendered.add(door)
+            nv&=65535
             assert 0<nv<=65535 and 0<ni<=196605 and not ni%3
             data=np.fromfile(f,'<f4',nv*8).reshape(nv,8)
             assert np.isfinite(data[:,[0,1,2,4,5,6,7]]).all()
@@ -36,6 +48,8 @@ def scene(n):
                 assert name in ('NOLF.REZ','NOLF2.REZ')
                 assert offset+size<=(root/name).stat().st_size
         assert not f.read(1) and foliage>0
+        # fireFX is a non-solid effect anchor using only TEX/INVISIBLE.DTX.
+        assert {names[i-1] for i in range(1,doors+1) if i not in rendered}==({b'firefx'} if n==4 else set())
         print(path.name,count,'materials',sky,'sky',foliage,'cutouts')
 
 

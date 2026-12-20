@@ -14,6 +14,8 @@ struct Actor {
     std::string target;
     int rounds=10;
     float reload=0;
+    float stimulation=0, visionCheck=0;
+    bool seesPlayer=false;
     bool hostile() const {return model==0 || model==3;}
 };
 struct Session {
@@ -26,7 +28,6 @@ struct Session {
 };
 extern Session s;
 bool begin(FILE*,int,walk::Collision&,float*);
-bool approach();
 int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use);
 float distance(Point,Point);
 Point eye();

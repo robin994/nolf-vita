@@ -14,6 +14,16 @@ int main(int argc,char** argv){
     printf("wall %.1f %.1f %.1f\n",pos[0],pos[1],pos[2]);
     map.move(pos,0,72);
     map.move(pos,-300,0);
+    walk::Point player{pos[0],pos[1],pos[2]};
+    auto door=map.nearDoor(player);
+    assert(pos[0]>1100 && door && !strcmp(door->data.name,"hingeddoor0"));
+    map.request(*door,true,player);
+    assert(!door->open && door->data.locked);
+    map.message("hingeddoor0","unlock",player);
+    map.request(*door,true,player);
+    for(int i=0;i<120;i++)door->update(1.f/60,player);
+    assert(door->open && fabsf(door->yaw)>1.5f);
+    map.move(pos,-300,0);
     assert(pos[0]<900 && pos[2]>70);
     printf("corridor %.1f %.1f %.1f\n",pos[0],pos[1],pos[2]);
 }

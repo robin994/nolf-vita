@@ -246,7 +246,15 @@ static void draw(){
     glMatrixMode(GL_MODELVIEW);glLoadIdentity();glBindTexture(GL_TEXTURE_2D,atlas);
     used=0;
     if(s.hurt>0){color(1,0,0,.24f);quad(0,0,960,544);}
-    if(assist && s.marked)marker(s.mark,false);
+    if(assist && s.marked){
+        auto mark=s.mark;
+        if(s.scene==4 && s.phase && camera[0]<-2800){
+            if(camera[1]>-1000)mark={-4864,-300,-6240};
+            else if(camera[0]<-4150)mark={-4096,-1264,-6528};
+            else mark={-2768,-1210,-6256};
+        }
+        marker(mark,false);
+    }
     if(assist)for(auto& a:s.actors)if(a.hp && a.hostile() && (a.assassin || mission::distance(a.pos,mission::eye())<850)){
         auto p=a.pos;p.y+=61;marker(p,true);
     }
@@ -281,7 +289,12 @@ static void draw(){
             color(0,0,0,1);label(26,24,script::label(s.goal));
             color(1,1,1,1);label(25,23,script::label(s.goal));
         }
-        const char* hint=*s.hint?s.hint:s.marked?"Circle   Travel assist":"";
+        const char* hint=s.hint;
+        if(assist && !*hint && s.scene==4 && s.phase && camera[0]<-4150)hint="Dive into the well";
+        if(map.body.swimming){
+            color(.02f,.24f,.33f,.34f);quad(0,0,960,544);
+            hint="Circle  Swim up    Left  Dive";
+        }
         color(0,0,0,1);label(405,497,hint);
         color(1,1,1,1);label(404,496,hint);
     }
@@ -291,48 +304,5 @@ static void draw(){
         label(323,259,s.failed?"MISSION FAILED    X Retry":s.scene==4?"END OF PROTOTYPE":"X    NEXT SCENE");
     }
     flush();glDisable(GL_BLEND);glColor4f(1,1,1,1);
-}
-}
-namespace play {
-// Optional regression replay. Use the same input paths as manual play.
-static bool regression;
-static void record(const char* event){
-    FILE* f=fopen("ux0:data/NOLF10001/replay.log","a");
-    if(f){
-        auto& s=mission::s;
-        fprintf(f,"%s scene=%d phase=%d objective=%d kills=%d disarmed=%d rescues=%d hp=%d gl=%x\n",
-            event,s.scene,s.phase,s.goal,s.kills,s.disarmed,s.rescues,s.health,unsigned(glGetError()));
-        fclose(f);
-    }
-}
-static void control(unsigned& buttons,unsigned& press,float& dt){
-    auto& s=mission::s;
-    static int stage=-1;
-    int id=s.scene*100+s.phase;
-    if(id!=stage){record("phase");stage=id;}
-    buttons=press=0;dt=1.f/60;
-    if(s.failed || s.exit){
-        record(s.failed?"failed":"exit");
-        if(s.failed || s.scene==4)regression=false;
-        else press=SCE_CTRL_CROSS;
-        return;
-    }
-    if(s.marked){
-        if(!*s.hint)press=SCE_CTRL_CIRCLE;
-        else press=SCE_CTRL_CROSS;
-    }
-    if(s.cooldown>0)return;
-    for(auto& a:s.actors){
-        if(!a.hp)continue;
-        if(!(a.assassin && a.timer<7.7f) &&
-           !(s.scene==2 && s.disarmed==8 && s.marked && mission::distance(s.mark,a.pos)<1))continue;
-        if(!a.assassin && mission::distance(mission::eye(),s.mark)>210)return;
-        auto eye=mission::eye();
-        float x=a.pos.x-eye.x,z=a.pos.z-eye.z;
-        camera[3]=atan2f(x,z);tilt=atan2f(a.pos.y+26-eye.y,hypotf(x,z));
-        buttons=SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER;
-        press=0;
-        return;
-    }
 }
 }

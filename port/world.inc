@@ -17,6 +17,7 @@ struct Batch {
     uint16_t* indices;
     unsigned count;
     bool cutout;
+    unsigned door;
 };
 static Batch batches[384];
 static GLuint lightmap;
@@ -57,7 +58,7 @@ static bool load_world() {
     FILE* rez=fopen("ux0:data/NOLF10001/NOLF.REZ","rb");
     FILE* rez2=fopen("ux0:data/NOLF10001/NOLF2.REZ","rb");
     unsigned magic,n;
-    bool ok=rez && fread(&magic,4,1,f)==1 && magic==(lit?0x32544144u:0x31544144u) &&
+    bool ok=rez && fread(&magic,4,1,f)==1 && magic==(lit?0x33544144u:0x31544144u) &&
         fread(camera,4,4,f)==4 && fread(&n,4,1,f)==1 && n>0 && n<=384 && (!lit || read_atlas(f,n));
     for (unsigned i=0;ok && i<n;++i) {
         char name[32];
@@ -65,9 +66,9 @@ static bool load_world() {
         unsigned nv,ni;
         if (fread(name,1,32,f)!=32 || (strncmp(name,"NOLF.REZ",32) && strncmp(name,"NOLF2.REZ",32) && strncmp(name,"inline",32)) ||
             fread(&r,8,1,f)!=1 || fread(&nv,4,1,f)!=1 || fread(&ni,4,1,f)!=1 ||
-            !(nv&0x7fffffffu) || (nv&0x7fffffffu)>65535 || !ni || ni>196605 || ni%3) {ok=false;break;}
+            !(nv&65535u) || ((nv>>16)&32767)>128 || !ni || ni>196605 || ni%3) {ok=false;break;}
         auto& b=batches[i];
-        b.cutout=lit && (nv>>31);nv&=0x7fffffff;
+        b.cutout=lit && (nv>>31);b.door=(nv>>16)&32767;nv&=65535;
         b.verts=(Vertex*)malloc(nv*stride);
         b.indices=(uint16_t*)malloc(ni*2);
         b.count=ni;
@@ -149,7 +150,8 @@ static void draw_world(unsigned buttons,int lx,int ly,int rx,int ry,float dt) {
     float dx=speed*(axis(lx)*cosf(yaw)-axis(ly)*sinf(yaw));
     float dz=-speed*(axis(lx)*sinf(yaw)+axis(ly)*cosf(yaw));
     if (walking) {
-        if (dx || dz) map.move(camera,dx,dz);
+        if(level<4 && !replay)map.advance(camera,dx,dz,dt,buttons&SCE_CTRL_CIRCLE,buttons&SCE_CTRL_LEFT);
+        else if (dx || dz)map.move(camera,dx,dz);
     } else {
         camera[0]+=dx;
         camera[2]+=dz;
@@ -189,6 +191,15 @@ static void draw_world(unsigned buttons,int lx,int ly,int rx,int ry,float dt) {
             }
         }
         const auto& b=batches[i];
+        if(b.door){
+            if(b.door>map.doors.size())continue;
+            auto& d=map.doors[b.door-1];
+            auto p=d.data.pivot;
+            glPushMatrix();
+            glTranslatef(p.x+d.offset.x,p.y+d.offset.y,p.z+d.offset.z);
+            glRotatef(d.yaw*57.29578f,0,1,0);
+            glTranslatef(-p.x,-p.y,-p.z);
+        }
         if(b.cutout)glEnable(GL_ALPHA_TEST);
         rd_BindTexture(static_cast<MRTexture*>(b.tex.m_pRenderData)->m_Id);
         glBindBuffer(GL_ARRAY_BUFFER,b.buffers[0]);
@@ -202,6 +213,7 @@ static void draw_world(unsigned buttons,int lx,int ly,int rx,int ry,float dt) {
             glClientActiveTexture(GL_TEXTURE0);
         }
         glDrawElements(GL_TRIANGLES,b.count,GL_UNSIGNED_SHORT,nullptr);
+        if(b.door)glPopMatrix();
         if(b.cutout)glDisable(GL_ALPHA_TEST);
     }
     glBindBuffer(GL_ARRAY_BUFFER,0);
