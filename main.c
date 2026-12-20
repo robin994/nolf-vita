@@ -28,30 +28,33 @@ static int probe_core(void) {
     return rc < 0 ? rc : result;
 }
 
+int boot_renderer(void);
+void draw_frame(unsigned,int,int,int,int);
+void present(void);
+void shutdown_renderer(void);
+
+
 int main(void) {
     int mask = probe_core();
     sceIoMkdir(DIR, 0777);
-    vglInitExtended(0, 960, 544, 0, SCE_GXM_MULTISAMPLE_NONE);
-    vglWaitVblankStart(GL_TRUE);
+    vglInitExtended(2 * 1024 * 1024, 960, 544, 16 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE);
+    if (!boot_renderer()) return 2;
+    FILE *flag = fopen(DIR "/bench.flag","rb");
+    int benchmark = flag != NULL;
+    if (flag) fclose(flag);
     unsigned prev = sceDisplayGetVcount();
     uint64_t start = sceKernelGetProcessTimeWide();
     int n = 0;
-    for (int i = 0; i < WARMUP + COUNT; ++i) {
+    for (unsigned i = 0; !benchmark || i < WARMUP + COUNT; ++i) {
         SceCtrlData pad = {0};
-        sceCtrlPeekBufferPositive(0, &pad, 1);
+        if (sceCtrlPeekBufferPositive(0, &pad, 1) <= 0) pad.lx=pad.ly=pad.rx=pad.ry=128;
         if (pad.buttons & SCE_CTRL_START) break;
-        glClearColor(0.03f, 0.06f, 0.12f, 1);
-        glClear(GL_COLOR_BUFFER_BIT);
-        glEnable(GL_SCISSOR_TEST);
-        glScissor((i * 4) % 920, 72, 40, 400);
-        glClearColor(mask == CORE3 ? 0.1f : 1.f, 0.8f, 0.25f, 1);
-        glClear(GL_COLOR_BUFFER_BIT);
-        glDisable(GL_SCISSOR_TEST);
+        draw_frame(pad.buttons,(int)pad.lx-128,(int)pad.ly-128,(int)pad.rx-128,(int)pad.ry-128);
         uint64_t mid = sceKernelGetProcessTimeWide();
-        vglSwapBuffers(GL_FALSE);
+        present();
         unsigned now = sceDisplayGetVcount();
         uint64_t end = sceKernelGetProcessTimeWide();
-        if (i >= WARMUP) {
+        if (i >= WARMUP && n < COUNT) {
             frames[n].submit = mid - start;
             frames[n].swap = end - mid;
             frames[n++].blanks = now - prev;
@@ -59,6 +62,7 @@ int main(void) {
         start = end;
         prev = now;
     }
+    shutdown_renderer();
     FILE *f = fopen(DIR "/frames.csv", "w");
     if (!f) return 1;
     fprintf(f, "submit_us,swap_us,vblanks,affinity\n");

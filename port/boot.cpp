@@ -1,0 +1,216 @@
+#include "mr.h"
+#include "resources.hpp"
+#include <vitaGL.h>
+extern "C" void RenderDLLSetup(RenderStruct*);
+static RenderStruct api;
+static SharedTexture image, skins[2];
+static bool load_model();
+static bool load_world();
+static void free_world();
+static bool world;
+static FILE* logFile;
+bool read_resource(FILE*,nolf::Range,void*);
+static bool load(FILE* f,nolf::Range range,SharedTexture& image) {
+    if (!range.size || range.size>24*1024*1024) return false;
+    auto bytes=static_cast<uint8_t*>(malloc(range.size));
+    nolf::Level levels[8];
+    if (!bytes || !read_resource(f,range,bytes) || !nolf::parse(bytes,range.size,levels)) {
+        free(bytes);
+        return false;
+    }
+    TextureData data{};
+    memcpy(&data.m_Header,bytes,sizeof(DtxHeader));
+    for (unsigned i=0;i<data.m_Header.m_nMipmaps;i++) {
+        const auto& m=levels[i];
+        data.m_Mips[i]={m.width,m.height,bytes+m.offset,m.pitch,nullptr,0};
+    }
+    image.m_pEngineData=&data;
+    api.BindTexture(&image,1);
+    image.m_pEngineData=nullptr;
+    free(bytes);
+    return image.m_pRenderData!=nullptr;
+}
+extern "C" int boot_renderer() {
+    logFile=fopen("ux0:data/NOLF10001/boot.log","w");
+    RenderDLLSetup(&api);
+    api.GetParameter=[](const char*) -> HCONSOLEVAR { return nullptr; };
+    api.RunConsoleString=[](const char*) {};
+    api.GetTexture=[](SharedTexture* t){return t->m_pEngineData;};
+    api.FreeTexture=[](SharedTexture*){};
+    RenderStructInit init{};
+    init.m_hWnd=&api;
+    init.m_Mode.m_Width=960;
+    init.m_Mode.m_Height=544;
+    init.m_Mode.m_BitDepth=32;
+    if (api.Init(&init)) return 0;
+    vglWaitVblankStart(GL_TRUE);
+    FILE* f=fopen("ux0:data/NOLF10001/NOLF2.REZ","rb");
+    nolf::Range entry{};
+    bool archive=f && nolf::lookup(f,"MENU/SPRTEX/MAINMENU1.DTX",entry) && load(f,entry,image);
+    if (f) fclose(f);
+    if (!archive) {
+        f=fopen("app0:menu.dtx","rb");
+        if (f) {
+            fseek(f,0,SEEK_END);
+            load(f,{0,uint32_t(ftell(f))},image);
+            fclose(f);
+        }
+    }
+    bool model=load_model();
+    world=load_world();
+    if (logFile) {
+        fprintf(logFile,"renderer=%s version=%u archive=%d model=%d world=%d texture_bytes=%u gl_error=%x\n",
+            rd_Describe(),unsigned(init.m_nVersion),archive,model,world,unsigned(api.m_nBytes[2]),unsigned(glGetError()));
+        fclose(logFile);
+    }
+    rd_Disable(RD_DEPTH_TEST);
+    rd_MatrixMode(RD_PROJECTION);
+    rd_LoadIdentity();
+    rd_Ortho(0,960,544,0,-1,1);
+    rd_MatrixMode(RD_MODELVIEW);
+    rd_LoadIdentity();
+    return image.m_pRenderData!=nullptr;
+}
+extern "C" void draw_menu() {
+    auto tex=static_cast<MRTexture*>(image.m_pRenderData);
+    rd_ClearColor(.02f,.025f,.03f,1);
+    rd_Clear(RD_CLEAR_COLOR);
+    rd_Enable(RD_TEXTURE_2D);
+    rd_BindTexture(tex->m_Id);
+    rd_Color4f(1,1,1,1);
+    rd_Begin(RD_TRIANGLE_FAN);
+    rd_TexCoord2f(0,0); rd_Vertex2f(208,0);
+    rd_TexCoord2f(1,0); rd_Vertex2f(752,0);
+    rd_TexCoord2f(1,1); rd_Vertex2f(752,544);
+    rd_TexCoord2f(0,1); rd_Vertex2f(208,544);
+    rd_End();
+}
+extern "C" void present() { api.SwapBuffers(0); }
+extern "C" void shutdown_renderer() {
+    if (image.m_pRenderData) api.UnbindTexture(&image);
+    for (auto& skin:skins) if (skin.m_pRenderData) api.UnbindTexture(&skin);
+    free_world();
+    api.Term();
+}
+
+#include <psp2/ctrl.h>
+#include <psp2/kernel/processmgr.h>
+struct Vertex { float xyz[3]; uint8_t rgba[4]; float uv[2]; };
+static_assert(sizeof(Vertex)==24);
+struct Mesh {
+    Vertex vertices[4096];
+    uint16_t indices[4096];
+    uint32_t count[2];
+};
+static Mesh mesh[5];
+static bool ready;
+
+static bool load_model() {
+    FILE* file=fopen("app0:model.bin","rb");
+    if (!file) return false;
+    uint32_t header[2];
+    bool ok=fread(header,4,2,file)==2 && header[0]==0x31434241 && header[1]==5;
+    for (auto& lod : mesh) {
+        uint32_t nv;
+        ok=ok && fread(&nv,4,1,file)==1 && fread(lod.count,4,2,file)==2 &&
+            nv<=4096 && lod.count[0]<=4096 && lod.count[1]<=4096-lod.count[0] &&
+            fread(lod.vertices,sizeof(Vertex),nv,file)==nv &&
+            fread(lod.indices,2,lod.count[0]+lod.count[1],file)==lod.count[0]+lod.count[1];
+        if (!ok) break;
+        for (unsigned i=0;i<lod.count[0]+lod.count[1];i++)
+            if (lod.indices[i]>=nv) ok=false;
+    }
+    fclose(file);
+    if (!ok) return false;
+    file=fopen("ux0:data/NOLF10001/NOLF.REZ","rb");
+    if (file) {
+        const char* names[]={"CHARS/SKINS/COSMONAUT_ACTION.DTX","CHARS/SKINS/COSMONAUT_ACTION_HEAD.DTX"};
+        for (int i=0;i<2;++i) {
+            nolf::Range r;
+            if (nolf::lookup(file,names[i],r)) load(file,r,skins[i]);
+        }
+        fclose(file);
+    }
+    sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+    ready=true;
+    return true;
+}
+
+#include <cmath>
+#include "world.inc"
+extern "C" void draw_frame(unsigned buttons,int lx,int ly,int rx,int ry) {
+    static unsigned old=0,lod=0;
+    static bool menu=false,spin=true;
+    static float yaw=0,pitch=0;
+    static uint64_t last=0;
+    unsigned press=buttons&~old;
+    old=buttons;
+    if (press&SCE_CTRL_CROSS) menu=!menu;
+    if (press&SCE_CTRL_TRIANGLE) spin=!spin;
+    if (press&SCE_CTRL_RIGHT) lod=(lod+1)%5;
+    if (press&SCE_CTRL_LEFT) lod=(lod+4)%5;
+    const auto now=sceKernelGetProcessTimeWide();
+    float dt=last && now-last<100000 ? (now-last)*.000001f : 0;
+    last=now;
+    if (!tourFrame) {
+        FILE* flag=fopen("ux0:data/NOLF10001/tour.flag","rb");
+        tour=flag!=nullptr;
+        if (flag) fclose(flag);
+    }
+    ++tourFrame;
+    bool advance=tour && tourFrame%10==0 && tourFrame/10<levelCount;
+    if (advance || (press&(SCE_CTRL_UP|SCE_CTRL_DOWN))) {
+        glFinish();
+        free_world();
+        level=(level+((press&SCE_CTRL_DOWN)?levelCount-1:1))%levelCount;
+        world=load_world();
+        menu=false;
+    }
+    if ((press&SCE_CTRL_SQUARE) && batchCount) world=!world;
+    if (world && !menu) {
+        draw_world(buttons,lx,ly,rx,ry,dt);
+        return;
+    }
+    if (!ready || menu) {
+        rd_Disable(RD_DEPTH_TEST);
+        rd_MatrixMode(RD_PROJECTION);
+        rd_LoadIdentity();
+        rd_Ortho(0,960,544,0,-1,1);
+        rd_MatrixMode(RD_MODELVIEW);
+        rd_LoadIdentity();
+        draw_menu();
+        return;
+    }
+    yaw+=dt*((spin?24:0)+(abs(rx)>20?rx:0));
+    pitch+=dt*(abs(ry)>20?ry:0);
+    if (pitch>80) pitch=80;
+    if (pitch< -80) pitch=-80;
+    rd_Enable(RD_DEPTH_TEST);
+    rd_ClearColor(.045f,.075f,.12f,1);
+    rd_Clear(RD_CLEAR_COLOR|RD_CLEAR_DEPTH);
+    rd_MatrixMode(RD_PROJECTION);
+    rd_LoadIdentity();
+    rd_Ortho(-102,102,-58,58,-120,120);
+    rd_MatrixMode(RD_MODELVIEW);
+    rd_LoadIdentity();
+    glRotatef(pitch,1,0,0);
+    glRotatef(yaw,0,1,0);
+    const auto& m=mesh[lod];
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_COLOR_ARRAY);
+    glVertexPointer(3,GL_FLOAT,sizeof(Vertex),m.vertices->xyz);
+    glColorPointer(4,GL_UNSIGNED_BYTE,sizeof(Vertex),m.vertices->rgba);
+    for (int i=0;i<2;++i) {
+        auto tex=static_cast<MRTexture*>(skins[i].m_pRenderData);
+        if (tex) {
+            rd_Enable(RD_TEXTURE_2D);
+            rd_BindTexture(tex->m_Id);
+            glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+            glTexCoordPointer(2,GL_FLOAT,sizeof(Vertex),m.vertices->uv);
+        } else rd_Disable(RD_TEXTURE_2D);
+        glDrawElements(GL_TRIANGLES,m.count[i],GL_UNSIGNED_SHORT,m.indices+(i?m.count[0]:0));
+        if (tex) glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    }
+    glDisableClientState(GL_COLOR_ARRAY);
+    glDisableClientState(GL_VERTEX_ARRAY);
+}

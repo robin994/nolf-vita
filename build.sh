@@ -7,6 +7,8 @@ case ${1:-release} in
   *) exit 2 ;;
 esac
 out=build/${1:-release}
+python3 port/prepare.py
+python3 port/model.py
 cmake -S . -B "$out" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" -DPROFILE="$mode"
 cmake --build "$out"
 cd "$out"

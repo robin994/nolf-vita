@@ -1,22 +1,52 @@
-# NOLF 1 · LithTech 2.2 — PS Vita
+# NOLF 1 per PS Vita
 
-Riferimento [upstream](https://github.com/nolffan/nolfsrc). Questo repository contiene solo un diagnostico di piattaforma autonomo. Nessun codice o dato di gioco incluso.
+Prototipo nativo ARM per esplorare la geometria statica dei livelli GOTY a 960×544 con vitaGL. Il VPK usa il renderer moderno e CBaseStream di [nolfsrc](https://github.com/nolffan/nolfsrc/tree/f5bdcc130c4bbd71ef9f4ad184f5e697b41b14bb), una conversione offline dei BSP e un ciclo di esplorazione dedicato. Le missioni non sono ancora giocabili.
 
-## Piano e criteri di verifica
+## Compilazione e dati locali
 
-1. **Build ARM completata.** VitaSDK, vitaGL, CMake e Ninja. Eseguire `./build.sh release` e `./build.sh profile`. Output in build/release e build/profile. Conservare ogni coppia ELF e VPK con SHA256SUMS prima di ricompilare.
-2. **Test hardware da eseguire.** Installare NOLF10001.vpk su una Vita predisposta per vitaGL con libshacccg.suprx. Risoluzione iniziale 960×544, senza MSAA. La barra verde indica che un thread ha ottenuto la maschera del quarto core, gialla indica fallback. Il test non installa CapUnlocker. Dopo 180 frame di riscaldamento registra 3600 iterazioni in RAM. START termina prima. Copiare ux0:data/NOLF10001/frames.csv prima della prova successiva e usare `python3 report.py frames.csv`. Il file viene sovrascritto.
-3. **Baseline del motore in attesa dei sorgenti forniti dall'utente.** Verificare il confine fra motore, renderer Direct3D e DLL GOTY. Separare le modifiche GOTY dalle opzioni della build moderna. Documentare revisione e dati locali di test. Verificare accessi non allineati, tipi serializzati e dipendenze Win32 su ARM.
-4. **Primo avvio.** Integrare file, tempo, input e audio. Verificare caricamento, menu e ritorno al sistema. Portare una scena su vitaGL e confrontare geometria, profondità e trasparenze con la baseline PC.
-5. **Sessione giocabile.** Verificare controlli analogici, collisioni, IA, audio, salvataggio e ripresa. Misurare memoria di picco ai cambi di livello. Valutare worker sul quarto core solo dopo profiling e conservare un percorso a tre core.
-6. **Obiettivo 60 FPS.** Ripetere tre volte percorsi di 60 secondi in esplorazione, combattimento e scene con effetti a clock fissi documentati. Misurare p50/p95/p99, frame nuovi e refresh persi, con caricamenti separati. Puntare a un frame nuovo per refresh senza frameskip (circa 16,7 ms). Confermare in release senza profiler. Il CSV del diagnostico misura il ciclo CPU e l'attesa di swap, non il tempo GPU né i frame effettivamente presentati.
-
-## Profilazione
-
-Usare [psp2-tooling](https://github.com/Grarak/psp2-tooling) su Linux con DECI4P già configurato. Copiare la directory build/profile dal Mac insieme agli script. Installare esattamente il VPK corrispondente e avviarlo nella sessione attiva. Durante il test eseguire
+Servono VitaSDK con vitaGL e vitashark, CMake, Ninja, un compilatore C++17 host, Python 3 e lo ZIP originale. Eseguire dalla radice della repo.
 
 ```sh
-./capture.sh /path/to/psp2-tooling /path/to/session build/run-001
+python3 port/import_source.py "/percorso/nolfsrc-f5bdcc130c4bbd71ef9f4ad184f5e697b41b14bb.zip"
+./prepare-data.sh "/percorso/Games/NOLF"
+./build.sh release
+./build.sh profile
+./test.sh
 ```
 
-Serve shasum. Lo script controlla gli hash locali, conserva l'ELF e richiede 30 s di campionamento CPU. Verificare PID e simboli nel report. Usare Razor in una prova separata per i carichi GPU. La build profile usa DWARF 4 e NOASLR. Nessuna cattura hardware eseguita finora.
+L'importatore verifica lo SHA-256 dello ZIP e preserva i sorgenti in upstream/nolf. La build genera due file adattati in build/generated. Le dipendenze esterne della build Windows non sono incluse nel download. Il convertitore verifica i sette REZ contro il manifest GOTY Europa e genera 61 coppie di file .bin e .col. Le texture sono lette direttamente dai due REZ principali tramite offset specifici di quella versione.
+
+Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
+
+## Comandi
+
+| Comando | Funzione |
+|---|---|
+| Stick sinistro e destro | Movimento e visuale |
+| Su e giù | Mappa successiva e precedente |
+| L e R | Scendere o salire se manca il pavimento iniziale |
+| Quadrato | Alternare scena e modello |
+| Triangolo | Pausa della rotazione del modello |
+| Sinistra e destra | Livello di dettaglio del modello |
+| Croce | Mostrare o nascondere la texture di menu |
+| START | Uscire e salvare frames.csv |
+
+## Verifiche
+
+Il [registro Vita3K](docs/vita3k-levels.txt) riporta i caricamenti e lo stato GL al termine dell'inizializzazione di ogni mappa. Il test ha caricato 61 geometrie. Il posizionamento a terra è riuscito su 56 mappe. M01S04, M06S03, M10S02, M12S04 e M13S03 usano la telecamera libera. Il percorso automatico in M01S01 ha verificato l'arresto presso la parete e il passaggio nel corridoio. Il log dell'emulatore contiene EXC_BAD_ACCESS durante il cambio delle texture e un errore di rilascio memoria in uscita. Verificare su hardware.
+
+I file facoltativi nella directory dati attivano diagnostiche distinte. Usarne uno per volta, salvo bench.flag che può accompagnare gli altri.
+
+- `walk.flag` riproduce gli input per 180 frame iniziali in M01S01. Le coordinate vengono registrate in walk.log.
+- `tour.flag` passa alla mappa successiva ogni dieci frame. Il log levels.log si accumula tra avvii. Questo test interrompe il percorso di walk.flag.
+- `bench.flag` termina dopo 180 frame iniziali e 3600 campioni. Senza flag si resta nella scena fino a START. Si conservano al massimo 3600 campioni. `python3 report.py frames.csv` misura ciclo CPU e intervalli di vblank. La frequenza non dimostra i frame nuovi presentati dalla GPU.
+
+Per [psp2-tooling](https://github.com/Grarak/psp2-tooling) conservare build/profile con ELF, SELF, VPK e SHA256SUMS. Sul sistema Linux con DECI4P già attivo, installare quel VPK e durante l'esecuzione usare `./capture.sh /path/to/psp2-tooling /path/to/session build/run-001`. Il quarto core è solo sondato tramite affinità. Nessuna cattura CPU o Razor su console è disponibile.
+
+## Lavoro residuo
+
+1. Integrare client, server locale e classi di gioco del codice PC. Risolvere le dipendenze Win32, gli indirizzi x86 e le interfacce binarie dei moduli.
+2. Integrare gestione degli oggetti, script, trigger, porte, modelli animati, IA, armi, obiettivi e salvataggi. Sostituire il movimento semplificato con la fisica originale.
+3. Completare il rendering con visibilità BSP, lightmap, sky, effetti e superfici animate. Il convertitore salta 40 superfici prive di una risorsa risolvibile e 15 con sprite. I colori sui vertici approssimano l'illuminazione.
+4. Integrare interfaccia, audio, filmati e passaggio tra missioni. Verificare su PS Vita con e senza CapUnlocker. Misurare i colli di bottiglia con psp2-tooling prima di assegnare lavoro al quarto core.
+5. Obiettivo di 60 FPS senza frameskip. Ripetere tre percorsi di 60 secondi in esplorazione, combattimento e scene con effetti, registrando clock, memoria di picco, tempi CPU/GPU e refresh persi separatamente dai caricamenti.
