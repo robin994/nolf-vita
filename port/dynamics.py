@@ -9,7 +9,10 @@ import struct
 def models(data,level=None):
     for o in objects(data):
         tag=o['class']
-        if level=='T01S03' and tag=='Switch':
+        if tag=='TranslucentWorldModel' and level and not level.startswith('M01'):
+            if not (o.get('Visible') and o.get('Solid') and o.get('NeverDestroy')
+                    and not o.get('IsKeyframed') and o.get('Alpha')==1):continue
+        elif level=='T01S03' and tag=='Switch':
             # Render the original button and explosive housings. Their own
             # collision would mask the activation point behind the front face.
             o=dict(o,Solid=False)

@@ -33,7 +33,7 @@ def scene(path):
             foliage+=nv>>31
             door=(nv>>16)&32767
             if door&0x4000:
-                assert path.stem=='T01S03' and i>=sky
+                assert not morocco and i>=sky and (door&0x3fff)<32
                 items.add(door&0x3fff)
             elif door:
                 assert i>=sky and door<=doors
@@ -56,6 +56,7 @@ def scene(path):
         if path.stem=='T01S03':assert items==set(range(25)),items
         if morocco:assert {names[i-1] for i in range(1,doors+1) if i not in rendered}==({b'firefx'} if path.stem=="M01S04" else set())
         print(path.name,count,'materials',sky,'sky',foliage,'cutouts')
+        return len(items)
 
 
 def cast():
@@ -85,5 +86,5 @@ def cast():
 if __name__=='__main__':
     paths=sorted(root.glob('???S??.lit'))
     assert len(paths)==61
-    for path in paths:scene(path)
+    assert sum(scene(path) for path in paths)==310
     cast()

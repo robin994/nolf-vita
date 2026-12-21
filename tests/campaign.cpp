@@ -324,6 +324,55 @@ int main(){
             s.selection=index;dialogueFrame(true);
             assert(s.choices.empty());
         };
+        if(path.find("M02S02")!=std::string::npos){
+            assert(s.sunglasses);
+            assert(mission::cameraRange(99,0) && !mission::cameraRange(100,0));
+            assert(mission::cameraRange(699,1) && !mission::cameraRange(700,1));
+            assert(mission::cameraRange(700,2));
+            // Separate static views of the ledgers in two different rooms.
+            // There is no navigation or camera repositioning in the game.
+            for(int ledger=0;ledger<2;++ledger){
+                float desk[]={2064,-83,ledger?5432.f:5208.f,0};
+                f=fopen((path+".evt").c_str(),"rb");
+                assert(f && mission::begin(f,row.level+1,map,desk,script::Entry::Fresh));
+                fclose(f);
+                if(mission::inCinema())dialogueFrame(true);
+                if(ledger){
+                    script::receive("intelligence0","gadget 0");
+                    dialogueFrame();
+                    assert(s.intelCount==1 && !script::done(5034));
+                }
+                const char* name=ledger?"intelligence1":"intelligence0";
+                script::receive(name,"activate");
+                dialogueFrame();
+                assert(s.intelCount==unsigned(ledger));
+                auto p=mission::eye();
+                float dx=(ledger?2072.f:2080.f)-p.x,dz=(ledger?5560.f:5064.f)-p.z;
+                desk[3]=atan2f(dx,dz);
+                float pitch=atan2f(-77.9f-p.y,hypotf(dx,dz));
+                int before=s.ammo[s.gun];
+                s.cameraActive=true;
+                auto snap=[&](){return mission::frame(.01f,pitch,true,false,false,false);};
+                assert(snap()==4 && s.intelCount==unsigned(ledger));
+                assert(!strcmp(s.hint,"Zoom in"));
+                s.cameraZoom=1;
+                assert(snap()==-1);
+                for(int j=0;j<5;j++)dialogueFrame();
+                assert(snap()==4 && s.intelCount==unsigned(ledger+1));
+                for(int j=0;j<5;j++)dialogueFrame();
+                assert(snap()==4 && s.intelCount==unsigned(ledger+1));
+                assert(s.ammo[s.gun]==before && script::done(5034)==bool(ledger));
+            }
+        }
+        if(path.find("M04S01")!=std::string::npos){
+            unsigned count=s.intelCount;
+            script::receive("intelligence0","activate");
+            dialogueFrame();dialogueFrame();
+            assert(s.intelCount==count+1 && script::done(5057) && script::has(5058));
+            script::receive("intelligence0","activate");
+            dialogueFrame();
+            assert(s.intelCount==count+1);
+        }
         if(path.find("M07S03")!=std::string::npos){
             script::receive("question1","on");
             choose(0);awaitVoice(11653);awaitVoice(11654);

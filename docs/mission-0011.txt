@@ -1,0 +1,28 @@
+00.11 · Documenti, fotografie e posizionamento
+
+Il convertitore GOTY trova 323 oggetti Intelligence in 47 scene EVT8.
+25 richiedono una foto. Gli oggetti invisibili possono avere dimensioni
+di interazione senza un modello visibile. Il client e il server usano
+lo stesso indice di scena e la stessa posizione iniziale per i documenti.
+La funzione di controllo della distanza viene dal client PC.
+La selezione dei bersagli usa volumi approssimati. Gli altri modi degli
+occhiali, le animazioni complete e la persistenza non sono implementati.
+
+Verifiche automatiche sul Mac
+./test.sh carica 61 scene, 52 con navigazione. I test isolati in M02S02
+verificano lo zoom insufficiente, lo scatto singolo e l’obiettivo 5034.
+Per verificare il secondo registro il test invia il messaggio gadget al
+primo. In M04S01 verifica il passaggio da 5057 a 5058. Queste prove usano
+posizioni di test senza percorrere il livello. tests/test_placement.py
+copre piano inclinato, volumi solidi, scala, soglia e distanza massima.
+
+Vita3K · profilo locale isolato
+Avvio T01S01, selettore M02S02, salto sequenza e zoom dalla posizione
+iniziale senza comandi di movimento. 433 gruppi, 25 attori, nav=1, gl=0.
+L’albero sullo sfondo poggia a terra. CoreAudio segnala AudioQueueStart
+1937010544. Riproduzione sonora non verificata.
+L’eseguibile e 3006 file dati corrispondono al pacchetto privato.
+
+M01 conserva la gestione dedicata EVT3. Le superfici mobili usano volumi
+iniziali semplificati. IA, ObjectDLL e runtime LithTech sono parziali.
+Mancano verifiche continue della campagna e della fedeltà visiva al PC.

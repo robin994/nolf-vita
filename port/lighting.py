@@ -80,7 +80,7 @@ def atlas(maps):
 TRAINING_PROPS=('Armor0','Lock1','Lock2','Dummy1','Petri1','Walther1','Delisle1',
                 'Lockpick','Barrette','Coin','Decay')
 
-def scenery(idx,data,batches,width,height,level):
+def scenery(idx,data,batches,width,height,level,floor):
     import contextlib
     import io
     import math
@@ -89,30 +89,29 @@ def scenery(idx,data,batches,width,height,level):
     count=0
     def path(name):
         return name.strip().upper().replace('\\','/').lstrip('/')
-    intel={}
-    if level=='T01S03':
-        import re
-        attrs=rez.read(idx['ATTRIBUTES/INTELITEMS.TXT']).decode('latin1')
-        for section in re.split(r'\[Intel\d+\]',attrs)[1:]:
-            prop=dict(re.findall(r'(?m)^\s*(Name|Filename|Skin)\s*=\s*"([^"]+)"',section))
-            if 'Name' in prop:intel[prop['Name']]=prop
-    for o in objects(data):
+    import intelligence
+    placed=list(objects(data))
+    slots=intelligence.slots(level,placed) if not level.startswith('M01') else {}
+    intel=intelligence.definitions(idx) if slots else {}
+    for o in placed:
         group=0
-        if intel and o['class']=='Intelligence':
-            slot=int(o['Name'][12:])
-            assert 0<=slot<14 and not o['PhotoOnly']
-            group=0x4000+slot
+        if id(o) in slots:
+            if not o['Visible'] or o['Type']=='Dims Only':continue
+            group=0x4000+slots[id(o)]
             o=dict(o,**intel[o['Type']])
-        elif intel and o['Name'] in TRAINING_PROPS:
+        elif level=='T01S03' and o['Name'] in TRAINING_PROPS:
             group=0x4000+14+TRAINING_PROPS.index(o['Name'])
         elif o['class'] not in ('Prop','PropType') or not o.get('Visible'):continue
         name=path(o['Filename'])
         skins=[path(k) for k in o['Skin'].split(';')]
-        if name not in idx or not all(k in idx for k in skins):continue
+        if name not in idx or not all(k in idx for k in skins):
+            if group:raise ValueError((level,name,skins))
+            continue
         if name not in cache:
             with contextlib.redirect_stdout(io.StringIO()):
                 cache[name]=model.convert(rez.read(idx[name]))
         raw=cache[name]
+        origin=floor.position(o,name) if floor else o['Pos']
         nv,a,b=struct.unpack_from('<III',raw,8)
         offset=20+24*nv
         vertices=[]
@@ -124,7 +123,7 @@ def scenery(idx,data,batches,width,height,level):
             x,y=x*cr-y*sr,x*sr+y*cr
             y,z=y*cp-z*sp,y*sp+z*cp
             x,z=x*cy+z*sy,z*cy-x*sy
-            pos=[c+d for c,d in zip((x,y,z),o['Pos'])]
+            pos=[c+d for c,d in zip((x,y,z),origin)]
             rgb=[round(c*t/255) for c,t in zip((r,g,blue),o.get('ObjectColor',(255,255,255)))]
             vertices.append(struct.pack('<3f4B4f',*pos,*rgb,alpha,u,v,.5/width,.5/height))
         for j,size in enumerate((a,b)):
@@ -208,7 +207,9 @@ def convert(idx,level,out):
         dynamic=dynamics.moving(o)
         if dynamic:door+=1
         batch(polys,points,False,door if dynamic else 0)
-    scenery(idx,data,batches,width,height,level)
+    import placement
+    floor=None if level.startswith('M01') else placement.Floor(idx,out/(level+'.col'))
+    scenery(idx,data,batches,width,height,level,floor)
     print(level,len(maps),'maps',len(batches),'materials',sky_count,'sky faces')
     with (out/(level+'.lit')).open('wb') as f:
         f.write(b'DAT3'+(out/(level+'.bin')).read_bytes()[4:20])

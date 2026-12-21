@@ -8,7 +8,7 @@ root=Path(__file__).resolve().parents[1]
 out=root/'build/release'
 data=root/'build/data/NOLF10001'
 vpk=out/'NOLF10001.vpk'
-archive=out/'NOLF-Vita-00.10-update.zip'
+archive=out/'NOLF-Vita-00.11-update.zip'
 
 
 def contents():
@@ -17,15 +17,16 @@ def contents():
     with ZipFile(vpk) as pkg:
         if pkg.read('eboot.bin')!=(out/'eboot.bin').read_bytes() or pkg.testzip():
             raise ValueError('VPK does not match release')
-        if b'00.10\0' not in pkg.read('sce_sys/param.sfo'):raise ValueError('Wrong VPK version')
+        if b'00.11\0' not in pkg.read('sce_sys/param.sfo'):raise ValueError('Wrong VPK version')
     yield vpk,vpk.name
-    files=['T01S03.lit','T01S03.col','cast.bin','poses.bin','P38.pcm','DRAGUNOV.pcm','S&W.pcm','DELISLE.pcm']
+    files=['SUNGLASSES.pcm','cast.bin','poses.bin','P38.pcm','DRAGUNOV.pcm','S&W.pcm','DELISLE.pcm']
     with (data/'poses.bin').open('rb') as f:
         if f.read(4)!=b'ABC5':raise ValueError('Regenerate poses')
     for level in levels:
+        if not level.startswith('M01'):files.extend([level+'.lit',level+'.col'])
         name=level+'.evt'
         with (data/name).open('rb') as f:
-            if f.read(4)!=(b'EVT3' if level.startswith('M01') else b'EVT7'):
+            if f.read(4)!=(b'EVT3' if level.startswith('M01') else b'EVT8'):
                 raise ValueError(name)
         files.append(name)
     voices=sorted(p for p in (data/'voice').glob('*.pcm') if p.stem.isdecimal())

@@ -134,3 +134,13 @@ for direction in ('Inc','Dec'):
     methods=methods.replace('if ('+name+')','if (!'+name+'.empty())')
     methods=methods.replace('char* pCmd = g_pLTServer->GetStringData('+name+')','const char* pCmd = '+name+'.c_str()')
 (out/'counter.inc').write_text(methods)
+
+# Camera gadget zoom thresholds and comparison logic from the PC client.
+shell=(game/'ClientShellDLL/GameClientShell.cpp').read_text(encoding='latin1')
+camera=method(shell,'LTBOOL CGameClientShell::InCameraGadgetRange(')
+check=camera[camera.index('if (fDist <'):camera.rindex('}')]
+for level in (1,2):
+    key=f'SunZoomLevel{level}MaxDist'
+    value=shell.split(f'"{key}", LTNULL, ')[1].split(')')[0]
+    check=check.replace('g_vt'+key+'.GetFloat()',value)
+(out/'camera.inc').write_text(check.replace('LTTRUE','true').replace('LTFALSE','false'))

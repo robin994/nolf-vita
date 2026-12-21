@@ -31,9 +31,11 @@ class Skeleton:
         node(-1)
         end=seek('Animation')
         self.clips={}
+        self.dims={}
         for i in range(unpack('I')[0]):
-            f.read(12)
+            dims=unpack('3f')
             name=string()
+            self.dims[name.lower()]=dims
             _,_,n=unpack('III')
             keys=[]
             for _ in range(n):

@@ -16,7 +16,7 @@ static unsigned char widths[128];
 static SharedTexture scope;
 static bool assist,paused,scopeToggle;
 static mission::client::Controls controls;
-static std::vector<short> samples[4];
+static std::vector<short> samples[5];
 static std::atomic<int> voiceRequest{-1};
 static std::atomic<bool> quiet{false};
 static unsigned voiceSerial;
@@ -161,8 +161,8 @@ static void init(){
         else level=catalog.scenes[0].level;
     }
 #endif
-    const char* guns[]={"P38","DRAGUNOV","S&W","DELISLE"};
-    for(int i=0;i<4;i++){
+    const char* guns[]={"P38","DRAGUNOV","S&W","DELISLE","SUNGLASSES"};
+    for(int i=0;i<5;i++){
         char path[80];
         snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.pcm",guns[i]);
         f=fopen(path,"rb");
@@ -383,7 +383,7 @@ static void draw(){
         }
     }
     bool gadget=s.gadget!=mission::Gadget::None;
-    if(zoom==1 && (s.weapons || gadget)){
+    if(!s.cameraActive && zoom==1 && (s.weapons || gadget)){
         glClear(GL_DEPTH_BUFFER_BIT);
         glMatrixMode(GL_PROJECTION);glLoadIdentity();
         glFrustumf(-.0132353f,.0132353f,-.008098f,.008098f,.01f,16);
@@ -429,7 +429,13 @@ static void draw(){
     if(assist)for(auto& a:mission::client::entities())if(a.hp && a.hostile() && (a.assassin || mission::distance(a.pos,mission::eye())<850)){
         auto p=a.pos;p.y+=61;marker(p,true);
     }
-    if(zoom>2){
+    if(s.cameraActive){
+        color(0,0,0,.7f);quad(21,24,257,31);
+        color(1,1,1,1);label(29,29,"Camera Mode Active");
+        quad(468,271,24,2);quad(479,260,2,24);
+        if(s.shutter>.38f){color(0,0,0,.8f);quad(0,0,960,544);}
+        label(380,496,s.hint);
+    }else if(zoom>2){
         if(scope.m_pRenderData){
             if(used)flush();
             glBindTexture(GL_TEXTURE_2D,static_cast<MRTexture*>(scope.m_pRenderData)->m_Id);

@@ -44,6 +44,9 @@ struct Session {
     unsigned voice=0, voiceSerial=0, weapons=3;
     std::string subtitle,intelText;
     float intelUntil=0;
+    bool sunglasses=false,cameraActive=false;
+    unsigned cameraZoom=0,intelCount=0;
+    float shutter=0;
     unsigned collected=0; // T01S03 intelligence 0..13 and armor prop 14
     std::vector<std::string> choices;
     unsigned selection=0;
@@ -65,4 +68,5 @@ float distance(Point,Point);
 Point eye();
 bool inCinema();
 void throwCoin(float pitch);
+bool cameraRange(float distance,unsigned zoom);
 }

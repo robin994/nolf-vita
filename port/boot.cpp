@@ -222,12 +222,24 @@ extern "C" void draw_frame(unsigned buttons,int lx,int ly,int rx,int ry) {
         }
         if((press&SCE_CTRL_DOWN) && !state.failed && !state.exit)play::paused=!play::paused;
         if(play::paused){render_world();play::draw();return;}
-        if(press&SCE_CTRL_UP)play::scopeToggle=!play::scopeToggle;
+        if(state.sunglasses && !state.failed && !state.exit && !mission::inCinema() &&
+           (buttons&SCE_CTRL_LTRIGGER) && (press&SCE_CTRL_TRIANGLE)){
+            state.cameraActive=!state.cameraActive;
+            state.cameraZoom=0;play::scopeToggle=false;
+            press&=~SCE_CTRL_TRIANGLE;
+        }
+        if(press&SCE_CTRL_UP){
+            if(state.cameraActive)state.cameraZoom=(state.cameraZoom+1)%3;
+            else play::scopeToggle=!play::scopeToggle;
+        }
         if(press&SCE_CTRL_RIGHT){
             if(state.scene==52 && (buttons&SCE_CTRL_LTRIGGER))state.flashlight=!state.flashlight;
             else play::assist=!play::assist;
         }
         zoom=(state.weapons && state.gadget==mission::Gadget::None && (play::scopeToggle || (buttons&SCE_CTRL_LTRIGGER)))?(state.gun%2?4.f:1.6f):1.f;
+        // Match the PC 20 and 7 degree horizontal fields on a 4:3 viewport
+        // while keeping the vertical field unchanged on the wider Vita.
+        if(state.cameraActive)zoom=state.cameraZoom==0?1.f:1.f/tanf((state.cameraZoom==1?10.f:3.5f)*.0174532925f);
         if(state.failed || state.exit)dt=0;
         state.spread=zoom>1 ? 0.f : std::min(1.f,.25f+fabsf(axis(lx))+fabsf(axis(ly)));
         float yaw=camera[3]+axis(rx)*dt*2.5f/zoom;

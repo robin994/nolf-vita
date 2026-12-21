@@ -80,7 +80,7 @@ def actors(index, out):
                 anim.write(struct.pack('<I',len(times)))
                 anim.write(struct.pack('<%dI'%len(times),*times))
                 anim.write(frames[:,:3].transpose(0,2,1).astype('<f4').tobytes())
-    for weapon in ['P38','DRAGUNOV','S&W','DELISLE']:
+    for weapon in ['P38','DRAGUNOV','S&W','DELISLE','SUNGLASSES']:
         with wave.open(io.BytesIO(rez.read(index['GUNS/SND/'+weapon+'/FIRE.WAV']))) as w:
             assert (w.getframerate(),w.getnchannels(),w.getsampwidth())==(22050,1,2)
             (out/(weapon+'.pcm')).write_bytes(w.readframes(w.getnframes()))
@@ -126,15 +126,24 @@ def write_target(f,track,placed):
 
 def logic(index,out):
     from campaign import chapters
-    import dialogue
+    import dialogue,intelligence,placement,re
+    intel=intelligence.definitions(index)
+    cameras=set()
+    missions=rez.read(index['ATTRIBUTES/MISSIONS.TXT']).decode('latin1')
+    for block in re.split(r'(?im)^\[Mission\d+\]',missions)[1:]:
+        block=block.split('[')[0]
+        if re.search(r'(?im)^(Required|Default)Gadgets\s*=.*\bSunglasses\b',block):
+            cameras.update(l.upper() for l in re.findall(r'(?im)^Level\d+\s*=.*?([MT]\d\dS\d\d)',block))
     captions=dialogue.subtitles()
     for scene,level,_,_ in chapters(index):
         generic=scene>=4
         data=rez.read(index['WORLDS/'+level+'.DAT'])
         with (out/(level+'.evt')).open('wb') as f:
             guns=weapons(index,generic)
-            f.write(b'EVT7'+guns[4:] if generic else guns)
+            f.write(b'EVT8'+guns[4:]+struct.pack('<B',level in cameras) if generic else guns)
             placed=list(objects(data))
+            slots=intelligence.slots(level,placed) if generic else {}
+            floor=placement.Floor(index,out/(level+'.col')) if slots else None
             for o in placed:
                 if level=='T01S03' and o['class']=='KeyFramer':
                     write_target(f,o,placed)
@@ -163,8 +172,13 @@ def logic(index,out):
                     continue
                 name=o['Name'].lower()
                 props=[]
-                if level=='T01S03' and tag=='Intelligence':
-                    props.append(captions.get(int(o['InfoId']),'').encode('latin1'))
+                if generic and tag=='Intelligence':
+                    if o['Visible'] and o['Type']!='Dims Only':
+                        model_name=intel[o['Type']]['Filename'].upper().replace(chr(92),'/')
+                        o['Pos']=floor.position(o,model_name)
+                    info=int(o['InfoId']) or intel[o['Type']]['default']
+                    text=captions.get(info,'') if o['ShowPopup'] else ''
+                    props.append(text.encode('latin1'))
                     if o.get('PickedUpCommand'):props.append(o['PickedUpCommand'].encode('latin1'))
                 if generic and tag=='WeaponItem':
                     props.append(o.get('WeaponType','').lower().encode('latin1'))
@@ -208,6 +222,9 @@ def logic(index,out):
                         for flag,key in enumerate(('StartOn','CanSkip','OneTimeOnly','CreateCamera'),3):
                             if o.get(key):bits|=1<<flag
                     f.write(struct.pack('<3fI',*o.get('Dims',(0,0,0)),bits))
+                    if tag=='Intelligence':
+                        f.write(struct.pack('<4B3f',slots[id(o)],o['PhotoOnly'],o['StartHidden'],
+                                            o['Visible'],*o['Scale']))
                     if tag.startswith('AI_'):
                         f.write(struct.pack('<B',bool(o.get('PreserveActiveCmds'))))
                         for key in ('ActivateOn','ActivateOff'):

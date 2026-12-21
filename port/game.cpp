@@ -49,6 +49,9 @@ struct Object {
     std::vector<Line> lines;
     std::vector<TrackKey> keys;
     walk::Leaf* targetModel=nullptr;
+    unsigned intelBit=0;
+    bool photoOnly=false,visibleIntel=false;
+    float photoRadius=12;
     unsigned segment=0;
     float elapsed=0;
     bool running=false,hit=false;
@@ -234,6 +237,33 @@ unsigned propBit(const string& name){
     for(unsigned j=0;j<11;++j)if(name==props[j])return 1u<<(14+j);
     return 0;
 }
+void collectIntel(Object& o){
+    if(!o.intelBit || o.removed || o.cmds.empty())return;
+    o.removed=true;
+    s.collected|=o.intelBit;
+    ++s.intelCount;
+    if(!o.cmds.front().empty()){
+        s.intelText=o.cmds.front();
+        s.intelUntil=s.time+4;
+    }
+    for(size_t j=1;j<o.cmds.size();++j)script::run(o.cmds[j].c_str());
+}
+Object* cameraTarget(float pitch){
+    auto p=eye();
+    Point dir={sinf(cam[3])*cosf(pitch),sinf(pitch),cosf(cam[3])*cosf(pitch)};
+    Object* candidate=nullptr;
+    float best=10000;
+    for(auto& o:objects){
+        if(!o.photoOnly || o.removed || (o.flags&4))continue;
+        Point q=o.h.pos;
+        float d=distance(p,q);
+        float t=(q.x-p.x)*dir.x+(q.y-p.y)*dir.y+(q.z-p.z)*dir.z;
+        if(t<=0 || d>=best || d*d-t*t>o.photoRadius*o.photoRadius)continue;
+        if(!world->visible(p,q))continue;
+        best=d;candidate=&o;
+    }
+    return candidate;
+}
 void dispatch(const string& n,const string& m){
     if(s.scene==52){
         if(m=="hidden true")s.hiddenProps|=propBit(n);
@@ -245,6 +275,14 @@ void dispatch(const string& n,const string& m){
             s.weapons=0;s.reload=s.cooldown=s.recoil=0;
             s.lockpick=s.poison=s.coin=s.powder=false;
             s.equip(Gadget::None);
+        }
+    }
+    if(m=="activate" || starts(m,"hidden ") || m=="remove" || starts(m,"gadget ")){
+        for(auto& o:objects)if(o.intelBit && !o.removed && n==o.h.name){
+            if(m=="hidden true" || m=="hidden 1"){o.flags|=4;s.hiddenProps|=o.intelBit;}
+            else if(m=="hidden false" || m=="hidden 0"){o.flags&=~4u;s.hiddenProps&=~o.intelBit;}
+            else if(m=="remove"){o.removed=true;s.hiddenProps|=o.intelBit;}
+            else if((m=="activate" && !o.photoOnly) || (starts(m,"gadget ") && o.photoOnly))collectIntel(o);
         }
     }
     if(!counters.empty()){
@@ -282,6 +320,7 @@ void dispatch(const string& n,const string& m){
                 if(s.weapons&(1u<<id)){s.gun=id;s.reload=0;s.equip(Gadget::None);}
             }
         }
+        if(m=="acquireweapon sunglasses")s.sunglasses=true;
         if(m=="objective removeall")script::objective("removeall",0);
         char action[24]; int id;
         if(sscanf(m.c_str(),"objective %23s %d",action,&id)==2)script::objective(action,id);
@@ -400,6 +439,7 @@ void interact(bool use){
                 if(id>=0){s.weapons|=1u<<id;s.gun=id;s.reload=0;s.equip(Gadget::None);}
                 else if(item=="barrette,barrettelockpick")s.lockpick=true;
                 else if(item=="barrette,barrettepoison")s.poison=true;
+                else if(item=="sunglasses,camera" || item=="sunglasses")s.sunglasses=true;
                 else if(item=="coin")s.coin=true;
                 else if(item=="decay powder")s.powder=true;
                 else continue;
@@ -414,7 +454,7 @@ void interact(bool use){
             if(s.scene==52 && !strcmp(o.h.type,"Switch") && starts(o.h.name,"charge") && o.hits)continue;
             bool dummy=!strcmp(o.h.type,"PoisonDummy");
             bool corpse=s.corpse && !strcmp(o.h.name,"decayai");
-            if(s.scene==52 && (dummy || corpse || (!strcmp(o.h.type,"Intelligence") && !o.cmds.empty()))){
+            if(dummy || corpse || (o.intelBit && o.visibleIntel && !o.photoOnly)){
                 if(corpse)p.y-=36;
                 if(dummy && !closest)best=100;
                 float d=distance(eye(),p);
@@ -456,13 +496,7 @@ void interact(bool use){
                 if(use && s.powder){s.equip(Gadget::Powder,1);s.corpse=false;s.powder=false;closest->removed=true;}
             }else if(!strcmp(closest->h.type,"Intelligence")){
                 s.hint="X  Collect intelligence";
-                if(use){
-                    closest->removed=true;
-                    s.collected|=1u<<std::atoi(closest->h.name+12);
-                    s.intelText=closest->cmds.front();
-                    s.intelUntil=s.time+4;
-                    for(size_t j=1;j<closest->cmds.size();++j)script::run(closest->cmds[j].c_str());
-                }
+                if(use)collectIntel(*closest);
             }else if(!closest->activation[closest->activated].empty()){
                 s.hint="X  Talk";
                 if(use)talk(*closest);
@@ -800,6 +834,9 @@ void receive(const char* n,const char* m){if(queue.size()<512)queue.emplace_back
 }
 namespace mission {
 Session s;
+bool cameraRange(float fDist,unsigned m_nZoomView){
+#include "camera.inc"
+}
 void throwCoin(float pitch){
     if(s.coin && s.pickCooldown<=0){s.equip(Gadget::Coin,1);tossCoin(pitch);s.pickCooldown=.8f;}
 }
@@ -819,7 +856,15 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
     }
     s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f)||(memcmp(magic,"EVT2",4) && memcmp(magic,"EVT3",4) && memcmp(magic,"EVT4",4) && memcmp(magic,"EVT5",4) && memcmp(magic,"EVT6",4) && memcmp(magic,"EVT7",4))||fread(guns,sizeof(Gun),magic[3]>='6'?4:2,f)!=(magic[3]>='6'?4u:2u))return false;
+    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || magic[3]>'8')return false;
+    unsigned gunCount=magic[3]>='6'?4:2;
+    if(fread(guns,sizeof(Gun),gunCount,f)!=gunCount)return false;
+    unsigned intelSlots=0;
+    if(magic[3]=='8'){
+        unsigned char camera;
+        if(!fread(&camera,1,1,f) || camera>1)return false;
+        s.sunglasses=camera;
+    }
     for(int i=0;i<(magic[3]>='6'?4:2);++i){
         auto& g=guns[i];
         if(g.nMinPerturb<0 || g.nMinPerturb>g.nMaxPerturb || g.nMaxPerturb>1000 ||
@@ -843,7 +888,22 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
             if(!fread(&o.dims,12,1,f) || !fread(&o.flags,4,1,f) || o.flags>(scene==52 && magic[3]>='6' && starts(h.type,"AI_BAD_")?511u:!strcmp(h.type,"CinematicTrigger")?127u:7u))return false;
             for(float d:{o.dims.x,o.dims.y,o.dims.z})if(!(d>=0 && d<100000))return false;
         }
-        if(magic[3]=='7' && !strcmp(h.type,"EventCounter")){
+        if(!strcmp(h.type,"Intelligence")){
+            if(magic[3]=='8'){
+                unsigned char meta[4];float scale[3];
+                if(!h.count || !fread(meta,4,1,f) || !fread(scale,12,1,f) ||
+                   meta[0]>=(scene==52?14:32) || meta[1]>1 || meta[2]>1 || meta[3]>1)return false;
+                for(float v:scale)if(!(v>0 && v<10000))return false;
+                o.intelBit=1u<<meta[0];o.photoOnly=meta[1];o.visibleIntel=meta[3];
+                o.photoRadius=std::max(12.f,std::max(scale[0],std::max(scale[1],scale[2])));
+                if(meta[2]){o.flags|=4;s.hiddenProps|=o.intelBit;}
+            }else if(scene==52){
+                o.intelBit=1u<<std::atoi(h.name+12);o.visibleIntel=true;
+            }
+            if(o.intelBit&intelSlots)return false;
+            intelSlots|=o.intelBit;
+        }
+        if(magic[3]>='7' && !strcmp(h.type,"EventCounter")){
             if(h.count || counters.size()>=128 || counters.count(h.name))return false;
             auto& counter=counters[h.name];
             counter.m_bLocked=o.flags&1;
@@ -870,7 +930,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
                 line.choices.resize(options);
                 for(auto& item:line.choices){
                     if(!readText(f,item.label)||!readText(f,item.command))return false;
-                    if(magic[3]=='7')for(auto& voice:item.voices){
+                    if(magic[3]>='7')for(auto& voice:item.voices){
                         if(!fread(&voice.id,4,1,f))return false;
                         if(voice.id && (!fread(&voice.duration,4,1,f) ||
                            !(voice.duration>0 && voice.duration<=3600) || !readText(f,voice.text)))return false;
@@ -985,6 +1045,17 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
     if(s.failed || s.exit)return -1;
     s.recoil=std::max(0.f,s.recoil-s.decay*dt);
     int sound=-1;
+    s.shutter=std::max(0.f,s.shutter-dt);
+    bool camera=s.cameraActive && s.sunglasses;
+    if(camera){
+        if(fire && s.shutter<=0){
+            s.shutter=.475f;sound=4;
+            if(auto obj=cameraTarget(pitch))
+                if(cameraRange(distance(eye(),obj->h.pos),s.cameraZoom))collectIntel(*obj);
+            drain();
+        }
+        fire=reload=swap=use=false;
+    }
     if(s.reload>0 && (s.reload-=dt)<=0){
         int count=std::min(s.reserve[s.gun],guns[s.gun].clip-s.ammo[s.gun]);
         s.ammo[s.gun]+=count;s.reserve[s.gun]-=count;
@@ -1034,6 +1105,10 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
             s.hint=d->data.locked?"Locked":d->open?"X  Close":"X  Open";
             if(use)world->request(*d,!d->open,player);
         }
+    }
+    if(camera){
+        auto obj=cameraTarget(pitch);
+        s.hint=!obj?"Camera":cameraRange(distance(eye(),obj->h.pos),s.cameraZoom)?"R  Photograph":"Zoom in";
     }
     if(s.exit || s.failed){s.hint="";s.marked=false;}
     if(s.scene>4){s.goal=script::first();return sound;}
