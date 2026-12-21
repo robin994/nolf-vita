@@ -1,6 +1,10 @@
 # NOLF 1 per PS Vita
 
-La build 00.18 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
+La build 00.19 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
+
+## Zipcord nella 00.19
+
+L + Su seleziona o ripone lo Zipcord. Mirare al gancio con lo stick destro e premere R per agganciare. Premere di nuovo R per sganciarsi prima dell’arrivo. Aggiornare insieme il VPK e i dati EVTF/ABC8. [Prove e limiti](docs/mission-0019.txt)
 
 ## Camera Disabler nella 00.18
 

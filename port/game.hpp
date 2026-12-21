@@ -37,13 +37,25 @@ struct Actor {
     int doorState=0;
     bool hostile() const {return model==0 || model==3;}
 };
-enum class Gadget { None, Barrette, Coin, Powder, Lighter, Decoder, SpaceDecoder, Disabler };
+enum class Gadget { None, Barrette, Coin, Powder, Lighter, Decoder, SpaceDecoder, Disabler, Zipcord };
+struct Zipcord {
+    struct Hook {Point pos,dims;float speed;};
+    std::vector<Hook> hooks;
+    bool owned=false,held=false;
+    int active=-1;
+    float cooldown=0;
+    int target(const walk::Collision&,Point,float,float)const;
+    int trigger(const walk::Collision&,Point,float,float,bool,float);
+    void pull(walk::Collision&,float*,float);
+};
 struct Session {
     std::vector<SecurityCamera> cameras;
+    Zipcord zip;
     Gadget gadget=Gadget::None;
     int gadgetMotion=0;
     float gadgetStart=0;
     void equip(Gadget item,int motion=0){
+        if(item!=Gadget::Zipcord)zip.active=-1;
         gadget=item;gadgetMotion=motion;gadgetStart=time;
     }
     std::vector<Actor> actors;

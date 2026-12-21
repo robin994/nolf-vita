@@ -408,6 +408,7 @@ void dispatch(const string& n,const string& m){
             s.weapons=0;s.reload=s.cooldown=s.recoil=0;
             for(int i=0;i<4;i++)s.ammo[i]=s.reserve[i]=0;
             s.lockpick=s.poison=s.coin=s.powder=s.sunglasses=s.cameraActive=false;
+            s.zip.owned=false;
             s.disablers=0;
             s.lighter=s.welder=s.decoder=s.spaceDecoder=false;
             s.equip(Gadget::None);
@@ -420,6 +421,7 @@ void dispatch(const string& n,const string& m){
                 if(s.weapons&(1u<<id)){s.gun=id;s.reload=0;s.equip(Gadget::None);}
             }
         }
+        if(m=="acquireweapon zipcord")s.zip.owned=true;
         if(m=="acquireweapon camera disabler")s.disablers=5;
         if(m=="acquireweapon lighter")s.lighter=true;
         if(m=="acquireweapon code breaker" || m=="acquireweapon space code breaker"){
@@ -577,6 +579,7 @@ void interact(bool use,float pitch){
                     if(s.decoder)continue;
                     s.decoder=true;s.spaceDecoder=item=="space code breaker";
                 }
+                else if(item=="zipcord")s.zip.owned=true;
                 else if(item=="camera disabler"){
                     if(s.disablers>=5)continue;
                     ++s.disablers;
@@ -999,6 +1002,7 @@ void receive(const char* n,const char* m){if(queue.size()<512)queue.emplace_back
 }
 namespace mission {
 Session s;
+#include "zipcord_runtime.inc"
 bool Vision::covers(Point eye,Point target,float yaw,bool alert) const {
     if(!enabled)return false;
     using LTFLOAT=float;
@@ -1034,7 +1038,7 @@ static Checkpoint capture(){
     Checkpoint c;
     c.scene=s.scene;c.health=s.health;c.gun=s.gun;c.weapons=s.weapons;
     c.items=s.lockpick|(s.coin<<1)|(s.powder<<2)|(s.poison<<3)|(s.sunglasses<<4)|
-            (s.lighter<<5)|(s.welder<<6)|(s.decoder<<7)|(s.spaceDecoder<<8)|512u|(s.disablers<<10)|8192u;
+            (s.lighter<<5)|(s.welder<<6)|(s.decoder<<7)|(s.spaceDecoder<<8)|512u|(s.disablers<<10)|8192u|(s.zip.owned<<14)|32768u;
     c.kills=s.kills;c.intel=s.intelCount;
     for(int i=0;i<4;i++){c.ammo[i]=s.ammo[i];c.reserve[i]=s.reserve[i];}
     c.goals=script::goals();
@@ -1056,17 +1060,22 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
     }
     s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && magic[3]!='A' && magic[3]!='B' && magic[3]!='C' && magic[3]!='D' && magic[3]!='E'))return false;
+    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && magic[3]!='A' && magic[3]!='B' && magic[3]!='C' && magic[3]!='D' && magic[3]!='E' && magic[3]!='F'))return false;
     unsigned gunCount=magic[3]>='6'?4:2;
     if(fread(guns,sizeof(Gun),gunCount,f)!=gunCount)return false;
     unsigned intelSlots=0;
     if(magic[3]>='C'){
         unsigned char arms,tools;
         if(!fread(&arms,1,1,f) || arms>15 || !fread(&tools,1,1,f) || (magic[3]=='C' && tools>31))return false;
-        if(magic[3]=='E'){
+        if(magic[3]>='E'){
             unsigned char charges;
             if(!fread(&charges,1,1,f) || charges>5)return false;
             s.disablers=charges;
+            if(magic[3]>='F'){
+                unsigned char owned;
+                if(!fread(&owned,1,1,f) || owned>1)return false;
+                s.zip.owned=owned;
+            }
         }
         s.weapons=arms;s.gun=0;
         while(arms && !(arms&(1u<<s.gun)))++s.gun;
@@ -1106,6 +1115,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
         s.lockpick=incoming.items&1;s.coin=incoming.items&2;s.powder=incoming.items&4;
         s.poison=incoming.items&8;s.sunglasses=incoming.items&16;
         // Older checkpoints have no tool fields. Keep the chapter defaults.
+        if(incoming.items&32768)s.zip.owned=incoming.items&16384;
         if(incoming.items&8192)s.disablers=(incoming.items>>10)&7;
         if(incoming.items&512){
             s.lighter=incoming.items&32;s.welder=incoming.items&64;
@@ -1143,13 +1153,21 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
             if(!fread(&o.dims,12,1,f) || !fread(&o.flags,4,1,f) || (o.flags&~allowed))return false;
             for(float d:{o.dims.x,o.dims.y,o.dims.z})if(!(d>=0 && d<100000))return false;
         }
+        if(!strcmp(h.type,"ZipHook")){
+            Zipcord::Hook hook{h.pos};
+            if(magic[3]<'F' || h.count || s.zip.hooks.size()>=64 ||
+               !fread(&hook.dims,12,1,f) || !fread(&hook.speed,4,1,f))return false;
+            for(float v:{hook.dims.x,hook.dims.y,hook.dims.z,hook.speed})if(!(v>0 && v<=2000))return false;
+            s.zip.hooks.push_back(hook);
+            continue;
+        }
         if(!strcmp(h.type,"SecurityCamera")){
             float values[8];
             if(scene<=4 || h.count>1 || s.cameras.size()>=128 || fread(values,4,8,f)!=8)return false;
             auto& camera=s.cameras.emplace_back();
             if(!camera.configure(h.yaw,values))return false;
             camera.name=h.name;camera.pos=h.pos;
-            if(magic[3]=='E'){
+            if(magic[3]>='E'){
                 unsigned char damage;
                 if(!fread(&damage,1,1,f) || damage>1 || !readText(f,camera.damageCommand) ||
                    !readText(f,camera.deathCommand))return false;

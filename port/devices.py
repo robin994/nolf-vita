@@ -5,7 +5,7 @@ import rez
 def tool(o):
     if o['class']!='WeaponItem':return None
     name=o['WeaponType'].lower().split(',')[0]
-    return {'camera disabler':'CAMERADIS','lighter':'LIGHTER','code breaker':'CODEDEC','space code breaker':'CODEDEC'}.get(name)
+    return {'zipcord':'BUCKLEZIP','camera disabler':'CAMERADIS','lighter':'LIGHTER','code breaker':'CODEDEC','space code breaker':'CODEDEC'}.get(name)
 
 
 def slots(level,placed,intel):

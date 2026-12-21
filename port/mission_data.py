@@ -15,17 +15,17 @@ def actors(index, out):
     base=Skeleton(rez.read(index['CHARS/MODELS/BASEMODEL.ABC']))
     names=['OVERCOATAGENT_ACTION','UNITYCOUNCIL_ACTION','MALEBYSTANDER_CASUAL',
            'MOROCCANAGENT_ACTION','WALTHER','DRAGUNOV','FEMALEBYSTANDER_ACTION','MALEBYSTANDER_STYLE6','S&W','DELISLE','MALEBYSTANDER_STYLE4','UNITYAGENT_ACTION',
-           'BARRET','COIN','DECAY','LIGHTER','CODEDEC','CODEDEC2','CAMERADIS']
+           'BARRET','COIN','DECAY','LIGHTER','CODEDEC','CODEDEC2','CAMERADIS','BUCKLEZIP']
     with (out/'cast.bin').open('wb') as f, (out/'poses.bin').open('wb') as anim:
-        anim.write(b'ABC7')
+        anim.write(b'ABC8')
         for actor in names:
-            weapon=actor in ('WALTHER','DRAGUNOV','S&W','DELISLE','BARRET','COIN','DECAY','LIGHTER','CODEDEC','CODEDEC2','CAMERADIS')
+            weapon=actor in ('WALTHER','DRAGUNOV','S&W','DELISLE','BARRET','COIN','DECAY','LIGHTER','CODEDEC','CODEDEC2','CAMERADIS','BUCKLEZIP')
             if weapon:
                 path='GUNS/MODELS_PV/'+actor+'_PV.ABC'
                 skins=['GUNS/SKINS_PV/'+s+'_PV.DTX' for s in ['CODEDEC' if actor=='CODEDEC2' else actor,'ACTIONHANDS' if actor=='DECAY' else 'CASUALHANDS']]
                 clips=['idle_0','fire','reload']
                 if actor in ('BARRET','LIGHTER'):clips=['idle_0','fire','altfire']
-                if actor in ('COIN','DECAY','CODEDEC','CODEDEC2','CAMERADIS'):clips=['idle_0','fire','select']
+                if actor in ('COIN','DECAY','CODEDEC','CODEDEC2','CAMERADIS','BUCKLEZIP'):clips=['idle_0','fire','select']
             else:
                 path='CHARS/MODELS/'+actor+'.ABC'
                 skins=['CHARS/SKINS/'+actor+s+'.DTX' for s in ['', '_HEAD']]
@@ -81,6 +81,7 @@ def actors(index, out):
                 anim.write(struct.pack('<%dI'%len(times),*times))
                 anim.write(frames[:,:3].transpose(0,2,1).astype('<f4').tobytes())
     sounds={name:name+'/FIRE' for name in ['P38','DRAGUNOV','S&W','DELISLE','SUNGLASSES','LIGHTER']}
+    sounds.update(ZIPFIRE='ZIPCORD/FIRE',ZIPMISS='ZIPCORD/NOTARGET',ZIPLOOP='ZIPCORD/ZIPCORD')
     sounds.update(CAMERADIS='CAM_DIS/ACTIVATE',WELDER='LIGHTER/ALTFIRE',CODEDEC='CODE_DEC/ACTIVATE')
     for weapon,sample in sounds.items():
         with wave.open(io.BytesIO(rez.read(index['GUNS/SND/'+sample+'.WAV']))) as w:
@@ -137,6 +138,9 @@ def logic(index,out):
         if "SeeEnemyDistance" not in fields:continue
         sight[fields['Name'].lower()]=(float(fields['SeeEnemyDistance']),fields['CanSeeEnemy'].lower()=='true')
     intel=intelligence.definitions(index)
+    hook=placement.user_dims(rez.read(index['PROPS/MODELS/ZIPHOOK.ABC']))
+    server=rez.read(index['ATTRIBUTES/SERVERBUTES.TXT']).decode('latin1')
+    speed=float(re.search(r'(?im)^ZipCordSpeed\s*=\s*([0-9.]+)',server)[1])
     loadouts={}
     missions=rez.read(index['ATTRIBUTES/MISSIONS.TXT']).decode('latin1')
     for block in re.split(r'(?im)^\[Mission\d+\]',missions)[1:]:
@@ -149,14 +153,14 @@ def logic(index,out):
         tools=mask('Gadgets',('barrette','coin','decay powder','barrettepoison','sunglasses','lighter','welder','code breaker'))
         if mask('Ammo',('welder',)):tools|=64
         for name in re.findall(r'(?im)^Level\d+\s*=.*?([MT]\d\dS\d\d)',block):
-            loadouts[name.upper()]=(arms,tools,5*mask('Gadgets',('camera disabler',)))
+            loadouts[name.upper()]=(arms,tools,5*mask('Gadgets',('camera disabler',)),mask('Gadgets',('zipcord',)))
     captions=dialogue.subtitles()
     for scene,level,_,_ in chapters(index):
         generic=scene>=4
         data=rez.read(index['WORLDS/'+level+'.DAT'])
         with (out/(level+'.evt')).open('wb') as f:
             guns=weapons(index,generic)
-            f.write(b'EVTE'+guns[4:]+bytes(loadouts[level]) if generic else guns)
+            f.write(b'EVTF'+guns[4:]+bytes(loadouts[level]) if generic else guns)
             placed=list(objects(data))
             if generic:
                 ai_doors=[o['Name'].lower().encode('latin1') for o in placed
@@ -194,7 +198,7 @@ def logic(index,out):
                     cmd=o['ClosedCommand'].encode('latin1')
                     f.write(struct.pack('<48s40s4fIIi3fIH',o['Name'].lower().encode('latin1'),
                         b'DoorClosed',*o['Pos'],0,1,1,0,0,0,0,2*int(bool(o.get('TriggerClose'))),len(cmd))+cmd)
-                if not ((generic and tag in ('SecurityCamera','Group','AIGroup','GameStartPoint','GadgetTarget','Intelligence','KeyPad','PickupItem','WeaponItem','Lock')) or tag.startswith('AI_') or o.get('OpenedCommand') or tag in ('Trigger','Switch','CinematicTrigger','TeleportPoint','Spawner','AINode','ExitTrigger')):
+                if not ((generic and tag in ('ZipHook','SecurityCamera','Group','AIGroup','GameStartPoint','GadgetTarget','Intelligence','KeyPad','PickupItem','WeaponItem','Lock')) or tag.startswith('AI_') or o.get('OpenedCommand') or tag in ('Trigger','Switch','CinematicTrigger','TeleportPoint','Spawner','AINode','ExitTrigger')):
                     continue
                 name=o['Name'].lower()
                 props=[]
@@ -265,6 +269,8 @@ def logic(index,out):
                         for flag,key in enumerate(('StartOn','CanSkip','OneTimeOnly','CreateCamera'),3):
                             if o.get(key):bits|=1<<flag
                     f.write(struct.pack('<3fI',*o.get('Dims',(0,0,0)),bits))
+                    if tag=='ZipHook':
+                        f.write(struct.pack('<4f',*(d*scale for d,scale in zip(hook,o['Scale'])),speed))
                     if tag=='SecurityCamera':
                         f.write(struct.pack('<8f',o['Rotation'][0],o['FOV'],o['VisualRange'],o['Yaw1'],
                                             o['Yaw2'],o['YawTime'],o['Yaw1PauseTime'],o['Yaw2PauseTime']))

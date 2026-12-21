@@ -63,7 +63,7 @@ static void checkpoint_tests(const std::string& dir,walk::Collision& map){
     assert(s.sunglasses && s.lockpick && s.coin);
     assert(std::any_of(s.actors.begin(),s.actors.end(),[](auto& a){return a.hearsCoin;}));
     s.health=37;s.weapons=11;s.gun=3;s.ammo[3]=2;s.reserve[3]=7;
-    s.disablers=3;s.lighter=false;s.welder=s.decoder=s.spaceDecoder=true;
+    s.zip.owned=true;s.disablers=3;s.lighter=false;s.welder=s.decoder=s.spaceDecoder=true;
     s.kills=4;s.intelCount=2;s.lockpick=s.coin=s.sunglasses=true;
     s.flashlight=s.cameraActive=true;s.reload=1;s.collected=7;
     script::objective("completed",5030);
@@ -71,7 +71,7 @@ static void checkpoint_tests(const std::string& dir,walk::Collision& map){
     auto verify=[&]{
         assert(s.scene==7 && s.health==37 && s.weapons==11 && s.gun==3);
         assert(s.ammo[3]==2 && s.reserve[3]==7 && s.kills==4 && s.intelCount==2);
-        assert(s.disablers==3 && !s.lighter && s.welder && s.decoder && s.spaceDecoder);
+        assert(s.zip.owned && s.zip.active<0 && s.disablers==3 && !s.lighter && s.welder && s.decoder && s.spaceDecoder);
         assert(s.lockpick && s.coin && s.sunglasses && !s.flashlight && !s.cameraActive);
         assert(!s.reload && !s.collected && !s.failed && !s.exit);
         assert(script::done(5030) && script::has(5999));
@@ -153,10 +153,10 @@ static void device_actions(const std::string& dir,walk::Collision& map){
     rewind(f);
     assert(map.load(f));fclose(f);
     navigation::load(nullptr,map);
-    unsigned char header[119];
+    unsigned char header[120];
     f=fopen((dir+"M10S01.evt").c_str(),"rb");
     assert(f && fread(header,sizeof header,1,f));fclose(f);
-    assert(!memcmp(header,"EVTE",4));
+    assert(!memcmp(header,"EVTF",4));
     float camera[]={0,45,0,0};
     for(unsigned tool:{15,22,27}){
         f=tmpfile();
@@ -232,11 +232,57 @@ static void device_actions(const std::string& dir,walk::Collision& map){
     c.message("reset");
     script::objective("remove",5998);
     assert(fire()==0 && c.broken() && !script::has(5998));
+    // Only the client fire input varies in this stationary flat-world fixture.
+    s.zip.hooks.push_back({{0,45,210},{17,16,17},400});
+    s.zip.hooks.push_back({{0,45,195},{17,16,17},400});
+    s.zip.owned=true;s.equip(mission::Gadget::Zipcord);
+    mission::Action input{};
+    auto tick=[&](bool down){
+        input.fire=down;input.pitch=-.15f;
+        return mission::simulate(map,camera,.05f,input);
+    };
+    map.doors.push_back(wall);
+    assert(tick(true)==10 && s.zip.active<0);
+    map.doors.pop_back();
+    assert(tick(true)<0 && s.zip.active<0);
+    tick(false);
+    assert(tick(true)==9 && s.zip.active==1 && fabsf(camera[2]-20)<.01f);
+    assert(tick(true)<0 && s.zip.active==1 && fabsf(camera[2]-40)<.01f);
+    tick(false);
+    assert(s.zip.active==1 && fabsf(camera[2]-60)<.01f);
+    tick(true);
+    assert(s.zip.active<0 && fabsf(camera[2]-60)<.01f);
+    for(int j=0;j<20;j++)tick(false);
+    assert(tick(true)==9);
+    wall.data.box={{-30,0,100},{30,120,101}};
+    map.doors.push_back(wall);
+    for(int j=0;j<4;j++)tick(false);
+    assert(camera[2]<=88 && s.zip.active==1);
+    map.doors.pop_back();
+    for(int j=0;j<8;j++)tick(false);
+    assert(s.zip.active<0 && camera[2]>=117 && camera[2]<=122);
+    // A vertical lift must stop below a low ceiling even at a large frame step.
+    mission::Zipcord lift;
+    lift.owned=true;
+    lift.hooks.push_back({{0,285,0},{34,32,34},400});
+    float body[]={0,45,0,0};
+    assert(lift.trigger(map,{0,70,0},0,1.55f,true,.05f)==9);
+    wall.data.box={{-30,130,-30},{30,132,30}};
+    map.doors.push_back(wall);
+    lift.pull(map,body,.3f);
+    assert(body[1]>85 && body[1]<=90 && map.body.airborne);
+    map.doors.pop_back();
+    lift.pull(map,body,.3f);
+    assert(body[1]>=179 && body[1]<=184 && lift.active<0);
+    map.advance(body,0,0,.1f,false);
+    assert(body[1]<179);
+    fprintf(stderr,"Zipcord aim, button edges, speed, obstruction and release verified\n");
     fprintf(stderr,"Camera disabler, occlusion and damage commands verified\n");
     fprintf(stderr,"Use actions for decoder, lighter and welder verified\n");
 }
 int main(){
     scanner_contract();
+    unsigned hooks=0,zipScenes=0;
     mission::Vision vision;
     walk::Point origin{};
     assert(vision.covers(origin,{0,0,500},0,false));
@@ -290,6 +336,15 @@ int main(){
         }
         fclose(f);
         auto& s=mission::s;
+        hooks+=s.zip.hooks.size();zipScenes+=bool(mission::entrance().items&16384);
+        for(auto& hook:s.zip.hooks){
+            float scale=path.find("M10S02")!=std::string::npos?2:1;
+            assert(hook.speed==400 && hook.dims.x==17*scale && hook.dims.y==16*scale && hook.dims.z==17*scale);
+        }
+        if(path.find("M13S02")!=std::string::npos){
+            // The chapter issues a Zipcord but GameStartPoint strips it on entry.
+            assert((mission::entrance().items&16384) && !s.zip.owned);
+        }
         if(path.find("M09S0")!=std::string::npos)assert(s.disablers==5);
         for(auto& c:s.cameras){
             bool protectedCamera=path.find("T08S01")!=std::string::npos || path.find("T02S01")!=std::string::npos;
@@ -793,6 +848,16 @@ int main(){
             script::receive("paper1","gadget 22");dialogueFrame();
             assert(s.hiddenProps!=hidden);
         }
+        if(path.find("T05S01")!=std::string::npos){
+            float bench[]={568,-40,1616,0};
+            f=fopen((path+".evt").c_str(),"rb");
+            assert(f && mission::begin(f,row.level+1,map,bench));
+            fclose(f);
+            assert(!s.zip.owned && s.zip.hooks.size()==1);
+            if(mission::inCinema())dialogueFrame(true);
+            dialogueFrame();dialogueFrame();
+            assert(s.zip.owned && s.zip.active<0);
+        }
         if(path.find("T08S01")!=std::string::npos){
             // Isolated stationary view at the pickup, separate from the campaign run.
             float bench[]={1600,-40,120,0};
@@ -825,6 +890,7 @@ int main(){
     fprintf(stderr,"Initial patrols reaching every node %d/%d\n",traversed,patrols);
     assert(berlinVerified && patrols>=150 && traversed>=141);
     assert(volumes==52);
+    assert(hooks==11 && zipScenes==23);
     checkpoint_tests(dir,map);
     device_actions(dir,map);
     return errors!=0;

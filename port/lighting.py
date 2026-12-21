@@ -124,7 +124,7 @@ def scenery(idx,data,batches,width,height,level,floor):
             group=0x4000+tools[id(o)]
             if devices.tool(o):o=dict(o,**devices.handheld(devices.tool(o)))
         elif not level.startswith('M01') and o['class']=='KeyPad' and o['Visible']:pass
-        elif o['class'] not in ('Prop','PropType') or not o.get('Visible'):continue
+        elif o['class'] not in ('Prop','PropType','ZipHook') or not o.get('Visible'):continue
         name=path(o['Filename'])
         skins=[path(k) for k in o['Skin'].split(';')]
         if name not in idx or not all(k in idx for k in skins):

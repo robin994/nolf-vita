@@ -203,3 +203,7 @@ scanner=method((game/'ObjectDLL/Scanner.cpp').read_text(encoding='latin1'),'CSca
 scan=scanner[scanner.index('if (pChar || pScene)'):].replace('if (pChar || pScene)','if (visible)')
 scan=scan[:scan.index('if (pChar)')]+'alarm=true;\n'+scan[scan.index('m_bCanProcessDetection = LTFALSE;'):]
 (out/'scanner.inc').write_text(scan[:scan.rindex('}')])
+
+# Preserve CMoveMgr's stop radius, velocity normalization and release.
+pull=move[move.index('vel = m_vZipCordPos - myPos;'):]
+(out/'zipcord.inc').write_text(pull[pull.index('if (vel.Mag()'):pull.index('\n\t}',pull.index('vel *= m_fZipCordVel;'))]+'\n')

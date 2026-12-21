@@ -1,0 +1,36 @@
+00.19 · Zipcord
+
+L + Su seleziona o ripone lo Zipcord se è nell'inventario. Si mira con
+lo stick destro e si preme R per agganciare. Rilasciare il grilletto
+mantiene la trazione. Premere di nuovo R per staccarsi. Triangolo cambia
+arma se disponibile. Nessun movimento viene avviato senza input di fuoco.
+
+Il formato EVTF conserva le dotazioni di MISSIONS.TXT e gli 11 ZipHook
+di 8 scene. La portata è 10000 e il ritardo tra tiri è 950 ms. La velocità
+proviene da ZipCordSpeed in SERVERBUTES.TXT. La soglia di arresto e la
+normalizzazione della velocità sono estratte da CMoveMgr.cpp. Le dimensioni
+del gancio provengono dal modello ABC e dalla scala DAT. Il volume del
+giocatore e la risposta ai contatti sono quelli del runtime locale.
+Gli spostamenti per asse hanno passi di al massimo quattro unità.
+La simulazione dei fluidi durante la trazione resta incompleta.
+
+Il client usa il modello BuckleZip, le clip PC e i campioni Fire, NoTarget
+e Zipcord. CharacterFX indica SFX/TEST/ZIPCORD.DTX e larghezza 2.
+Il modello GOTY in prima persona non contiene il socket ZipCord. La fune
+parte dall'origine del giocatore. La geometria usa una striscia di due
+triangoli. L'aspetto e l'audio effettivi restano da verificare.
+
+I test host controllano 23 dotazioni iniziali, il reset di M13S02, la
+raccolta da fermo in T05S01, la persistenza dell'inventario e le dimensioni
+dei ganci, incluso M10S02. Una scena sintetica verifica l'aggancio al
+bersaglio più vicino, l'occlusione, il secondo tocco, la velocità, le
+collisioni con porta e soffitto, lo sgancio e la ripresa della gravità.
+
+./test.sh terminato con codice 0. Verificati 22 modelli e 66 clip.
+Vita3K, profilo isolato, ATTRIBUTE2=12, PROFILE e NOLF_VERIFY off.
+Verificati eboot.bin e 3013 file dati. Due tour hanno registrato ciascuno
+61 scene uniche con loaded=1, active=1 e gl=0 e 1587 messaggi Unhandled
+EXC_BAD_ACCESS. Con double-buffer e page-table la modalità effettiva
+indicata dal log è Disabled in entrambi i casi. La causa resta aperta.
+Tour disattivato. Nessuna prova manuale o profilazione. Il caricamento
+delle scene non verifica la progressione della campagna.

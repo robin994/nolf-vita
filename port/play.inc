@@ -14,15 +14,16 @@ static constexpr auto saveDir="ux0:data/NOLF10001/";
 static bool restoring;
 #endif
 static_assert(levelCount==campaign::Catalog::size);
-static Mesh cast[21];
-static SharedTexture look[21][2];
+static Mesh cast[22];
+static SharedTexture look[22][2];
 static bool available,active,explore;
 static GLuint atlas;
 static unsigned char widths[128];
-static SharedTexture scope;
+static SharedTexture scope,cable;
+static std::atomic<bool> pulling{false};
 static bool assist,paused,scopeToggle;
 static mission::client::Controls controls;
-static std::vector<short> samples[9];
+static std::vector<short> samples[12];
 static std::atomic<int> decoderVolume{0};
 static std::atomic<int> voiceRequest{-1};
 static std::atomic<bool> quiet{false};
@@ -35,7 +36,7 @@ static int mixer(SceSize,void*){
     if(port<0)return port;
     FILE* voice=nullptr;
     int gun=-1;
-    unsigned pos=0,loop=0;
+    unsigned pos=0,loop=0,cord=0;
     while(!stop.load()){
         short pcm[512]={};
         int line=voiceRequest.exchange(-1);
@@ -61,6 +62,11 @@ static int mixer(SceSize,void*){
             x=std::clamp(int(x)+gain*samples[7][loop]/256,-32768,32767);
             if(++loop==samples[7].size())loop=0;
         }
+        if(!pulling)cord=0;
+        else if(!quiet && !samples[11].empty())for(auto& x:pcm){
+            x=std::clamp(int(x)+samples[11][cord],-32768,32767);
+            if(++cord==samples[11].size())cord=0;
+        }
         if(sceAudioOutOutput(port,pcm)<0)break;
     }
     if(voice)fclose(voice);
@@ -71,13 +77,13 @@ struct Clip {
     std::vector<unsigned> times;
     std::vector<float> positions;
 };
-static Clip clips[21][3];
-static unsigned vertices[21];
+static Clip clips[22][3];
+static unsigned vertices[22];
 static bool load_poses(FILE* f){
     char magic[4];
-    if(!fread(magic,4,1,f)||memcmp(magic,"ABC7",4))return false;
+    if(!fread(magic,4,1,f)||memcmp(magic,"ABC8",4))return false;
     size_t budget=24*1024*1024;
-    for(int id=0;id<21;id++){
+    for(int id=0;id<22;id++){
         unsigned n;
         if(!fread(&n,4,1,f)||n!=vertices[id])return false;
         for(auto& clip:clips[id]){
@@ -120,7 +126,7 @@ static bool meshes(FILE* f){
         unsigned count=m.count[0]+m.count[1];
         if(fread(m.vertices,24,n,f)!=n||fread(m.indices,2,count,f)!=count)return false;
         for(unsigned j=0;j<count;j++)if(m.indices[j]>=n)return false;
-        for(int k=0;k<(slot>=19?1:2);++k){
+        for(int k=0;k<(slot>=20?1:2);++k){
             auto& skin=look[slot][k];
             unsigned bytes;
             if(!fread(&bytes,4,1,f))return false;
@@ -152,6 +158,7 @@ static void init(){
     f=fopen("ux0:data/NOLF10001/NOLF2.REZ","rb");
     if(f){
         nolf::Range r;
+        if(nolf::lookup(f,"SFX/TEST/ZIPCORD.DTX",r))load(f,r,cable);
         if(nolf::lookup(f,"STATBAR/SPRTEX/SCOPE1_FADE.DTX",r))load(f,r,scope);
         fclose(f);
     }
@@ -174,8 +181,8 @@ static void init(){
         else {level=catalog.scenes[0].level;saves.read(saveDir);}
     }
 #endif
-    const char* guns[]={"P38","DRAGUNOV","S&W","DELISLE","SUNGLASSES","LIGHTER","WELDER","CODEDEC","CAMERADIS"};
-    for(int i=0;i<9;i++){
+    const char* guns[]={"P38","DRAGUNOV","S&W","DELISLE","SUNGLASSES","LIGHTER","WELDER","CODEDEC","CAMERADIS","ZIPFIRE","ZIPMISS","ZIPLOOP"};
+    for(int i=0;i<12;i++){
         char path[80];
         snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.pcm",guns[i]);
         f=fopen(path,"rb");
@@ -192,12 +199,13 @@ static void close(){
     if(thread>=0){
         stop=true;sceKernelWaitThreadEnd(thread,nullptr,nullptr);sceKernelDeleteThread(thread);
     }
+    if(cable.m_pRenderData)api.UnbindTexture(&cable);
     if(scope.m_pRenderData)api.UnbindTexture(&scope);
     if(atlas)glDeleteTextures(1,&atlas);
     for(auto& pair:look)for(auto& t:pair)if(t.m_pRenderData)api.UnbindTexture(&t);
 }
 static void start(script::Entry entry=script::Entry::Fresh,const mission::Checkpoint* saved=nullptr){
-    decoderVolume=0;voiceRequest=0;voiceSerial=0;quiet=false;
+    pulling=false;decoderVolume=0;voiceRequest=0;voiceSerial=0;quiet=false;
     active=false;zoom=1;paused=scopeToggle=false;controls={};
     if(!available || explore || replay || (level>=4 && !catalog.ready) || !world || !hasCollision)return;
     char path[80];
@@ -376,6 +384,7 @@ static void caption(const std::string& text){
 }
 static void draw(){
     quiet=paused;
+    pulling=mission::s.zip.active>=0;
     decoderVolume=mission::s.decoderVolume;
     if(voiceSerial!=mission::s.voiceSerial){
         voiceSerial=mission::s.voiceSerial;
@@ -391,7 +400,7 @@ static void draw(){
         glPushMatrix();glTranslatef(a.pos.x,a.pos.y,a.pos.z);
         glRotatef(a.yaw*57.29578f,0,1,0);drawMesh(a.model);
         if(a.hostile()){
-            int held=a.model==0?19:20;
+            int held=a.model==0?20:21;
             pose(held,motion,clock);drawMesh(held);
         }
         glPopMatrix();
@@ -408,6 +417,25 @@ static void draw(){
             drawMesh(a.model);glPopMatrix();
         }
     }
+    if(s.zip.active>=0 && cable.m_pRenderData){
+        // CharacterFX uses the player origin when the PV model has no ZipCord socket.
+        auto end=s.zip.hooks[s.zip.active].pos;
+        float dx=end.x-camera[0],dz=end.z-camera[2],len=hypotf(dx,dz);
+        float x=len>.001f?dz/len:cosf(camera[3]),z=len>.001f?-dx/len:-sinf(camera[3]);
+        Vertex strip[4];
+        for(int i=0;i<4;i++){
+            float side=(i&1)?1.f:-1.f;
+            walk::Point p=i<2?walk::Point{camera[0],camera[1],camera[2]}:end;
+            strip[i]={{p.x+x*side,p.y,p.z+z*side},{255,255,255,255},{float(i/2),float(i&1)}};
+        }
+        glDisable(GL_DEPTH_TEST);
+        rd_BindTexture(static_cast<MRTexture*>(cable.m_pRenderData)->m_Id);
+        glVertexPointer(3,GL_FLOAT,sizeof(Vertex),strip->xyz);
+        glColorPointer(4,GL_UNSIGNED_BYTE,sizeof(Vertex),strip->rgba);
+        glTexCoordPointer(2,GL_FLOAT,sizeof(Vertex),strip->uv);
+        glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+        glEnable(GL_DEPTH_TEST);
+    }
     bool gadget=s.gadget!=mission::Gadget::None;
     if(!s.cameraActive && zoom==1 && (s.weapons || gadget)){
         glClear(GL_DEPTH_BUFFER_BIT);
@@ -419,7 +447,7 @@ static void draw(){
         if(gadget){
             // First-person Pos values from GOTY WEAPONS.TXT.
             static constexpr float offsets[][3]={{.4f,-.8f,1.9f},{.3f,-.5f,1.9f},{.3f,-.8f,1.8f},
-                {.4f,-.7f,1.8f},{.3f,-1.f,1.9f},{.3f,-1.f,1.9f},{.3f,-.9f,2.2f}};
+                {.4f,-.7f,1.8f},{.3f,-1.f,1.9f},{.3f,-1.f,1.9f},{.3f,-.9f,2.2f},{.3f,-1.f,2.3f}};
             unsigned index=unsigned(s.gadget)-1;
             weapon=12+index;
             auto p=offsets[index];

@@ -234,6 +234,12 @@ extern "C" void draw_frame(unsigned buttons,int lx,int ly,int rx,int ry) {
             state.cameraZoom=0;play::scopeToggle=false;
             press&=~SCE_CTRL_TRIANGLE;
         }
+        if((press&SCE_CTRL_UP) && (buttons&SCE_CTRL_LTRIGGER) && state.zip.owned &&
+           !state.cameraActive && !state.failed && !state.exit && !mission::inCinema()){
+            state.equip(state.gadget==mission::Gadget::Zipcord?mission::Gadget::None:mission::Gadget::Zipcord,2);
+            play::scopeToggle=false;
+            press&=~SCE_CTRL_UP;
+        }
         if(press&SCE_CTRL_UP){
             if(state.cameraActive)state.cameraZoom=(state.cameraZoom+1)%3;
             else play::scopeToggle=!play::scopeToggle;
