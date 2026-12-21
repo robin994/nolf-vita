@@ -122,3 +122,15 @@ trigger = method((game/'ObjectDLL/Trigger.cpp').read_text(encoding='latin1'),'LT
 # Keep the PC node selection loop, using the local DAT object adapter.
 nodes=(game/'ObjectDLL/AINodeMgr.cpp').read_text(encoding='latin1')
 (out/'training.inc').write_text(method(nodes,'CAINode* CAINodeMgr::FindNearestTrainingFailure('))
+
+# Reuse ObjectDLL's thresholds, lock handling and ordered command delivery.
+counter=(game/'ObjectDLL/EventCounter.cpp').read_text(encoding='latin1')
+methods=''.join(method(counter,'void EventCounter::'+fn+'(')
+                for fn in ('TriggerMsg','Increment','Decrement'))
+methods=methods.replace('atol(parse.m_Args[1])','boundedSteps(parse.m_Args[1])')
+methods=methods.replace('m_nCurVal++;','if (m_nCurVal == INT_MAX) return;\n    m_nCurVal++;')
+for direction in ('Inc','Dec'):
+    name='m_EventData[i].hstr'+direction+'ToValCmd'
+    methods=methods.replace('if ('+name+')','if (!'+name+'.empty())')
+    methods=methods.replace('char* pCmd = g_pLTServer->GetStringData('+name+')','const char* pCmd = '+name+'.c_str()')
+(out/'counter.inc').write_text(methods)

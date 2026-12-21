@@ -1,21 +1,25 @@
 # NOLF 1 per PS Vita
 
-La build 00.09 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
+La build 00.10 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
 
-## Addestramento nella 00.09
+## Addestramento e dialoghi nella 00.10
+
+- Il port compila le funzioni TriggerMsg, Increment e Decrement di EventCounter.cpp. Il convertitore conserva le soglie e i comandi di sette scene. EVT7 include le risposte vocali e i comandi on e trigger dei 36 punti di scelta. I testi lunghi vanno a capo.
+- In T01S03 le quattro cariche contano una volta ciascuna. Le armi del poligono e i gadget compaiono e spariscono secondo i messaggi del DAT. Il comando resetinventory rimuove l'equipaggiamento. La prova inizia senza fucile.
+- Le prove automatiche e i loro limiti sono descritti in [mission-0010.txt](docs/mission-0010.txt).
 
 Per provare direttamente T01S03 premere SELECT, scegliere The Assignment / T01S03 e premere Croce. Il selettore avvia una sessione nuova senza gli obiettivi ereditati dall’ascensore.
 
-- EVT6 include i tempi delle battute, i sottotitoli dal ClientRes PC e i comandi di inizio e fine. Il convertitore ha recuperato 2.760 campioni su 2.799 ID numerici delle sequenze delle 57 scene successive o esterne a M01. Per le battute senza campione usa la durata stimata dal testo. Il mixer legge un canale vocale alla volta da voice/ a 22.050 Hz. I dialoghi sovrapposti, le decisioni con risposte vocali e la regia delle cinematiche sono incompleti.
+- EVT7 include i tempi delle battute, i sottotitoli dal ClientRes PC e i comandi di inizio e fine. Il convertitore ha recuperato 2.824 campioni su 2.863 ID numerici delle sequenze delle 57 scene successive o esterne a M01. Per le battute senza campione usa la durata stimata dal testo. Il mixer legge un canale vocale alla volta da voice/ a 22.050 Hz. La regia delle cinematiche e la gestione dei dialoghi sovrapposti sono incomplete.
 - La scelta dell’arma del poligono usa i quattro testi PC e i trigger del livello. Su e giù selezionano una risposta, Croce conferma. Sono disponibili modelli, animazioni, audio e parametri di tiro del revolver e del De Lisle. Il danno, la posizione delle mani e le munizioni restano approssimati. I quattro bersagli usano traslazioni lineari tra i punti originali.
-- La raccolta degli oggetti è parziale. T01S03 usa i 14 modelli di intelligence indicati da INTELITEMS.TXT e il comando PickedUpCommand del DAT quando presente. Croce raccoglie un documento vicino. La posizione usa l’origine del DAT senza correzione MoveToFloor. Il testo condivide lo spazio dei sottotitoli e può essere coperto dal parlato. Il comando destroy nasconde l’armatura della lezione senza modificare la protezione del giocatore. Croce utilizza la barretta nelle vicinanze delle serrature della lezione. Dopo la raccolta della moneta, L e quadrato simulano un lancio e la reazione della guardia. Il lancio non ha ancora un modello visibile. La polvere viene registrata nell’inventario, senza l’effetto sul corpo.
+- La raccolta degli oggetti è parziale. T01S03 usa i 14 modelli di intelligence indicati da INTELITEMS.TXT e il comando PickedUpCommand del DAT quando presente. Croce raccoglie un documento vicino. La posizione usa l’origine del DAT senza correzione MoveToFloor. Il testo condivide lo spazio dei sottotitoli e può essere coperto dal parlato. Il comando destroy nasconde l’armatura della lezione senza modificare la protezione del giocatore. Croce usa la barretta sui lucchetti e sul manichino oppure la polvere sul corpo. I tre gadget hanno modelli e animazioni in prima persona. La moneta distrae la guardia, ma il proiettile in volo non viene disegnato. La polvere rimuove il corpo senza effetto particellare.
 - Il port include la ricerca PC del nodo di fallimento della prova di furtività. La stima del rumore usa velocità e distanza. Non distingue ancora le superfici. L e destra cambiano lo stato della torcia per la prova di rilevamento, senza illuminazione dinamica. Posizioni e reazioni delle guardie derivano dal DAT, con modelli provvisori.
 
-La verifica su Vita3K con i comandi manuali, partendo dal selettore, ha completato Basic Field Tactics dopo il dialogo con Loyd e raggiunto l’armatura di Advanced Field Tactics. I test isolati del poligono e degli eventi di furtività inviano messaggi agli oggetti reali del livello. Il percorso completo di T01S03 rimane da verificare.
+La verifica della 00.09 su Vita3K con i comandi manuali, partendo dal selettore, ha completato Basic Field Tactics dopo il dialogo con Loyd e raggiunto l’armatura di Advanced Field Tactics. I test isolati del poligono e degli eventi di furtività inviano messaggi agli oggetti reali del livello. Il percorso completo di T01S03 rimane da verificare.
 
 ## Campagna e sequenze nella 00.08
 
-Il convertitore genera illuminazione, collisioni dinamiche ed eventi per tutte le scene e volumi di navigazione per le 52 mappe che li contengono. Le quattro scene di Misfortune in Morocco usano ancora la logica dedicata della 00.06. Le altre 57 usano EVT5 e una parte delle classi del gioco. Le guardie impiegano modelli provvisori. L'avvio di una scena non garantisce di poterla terminare.
+Il convertitore genera illuminazione, collisioni dinamiche ed eventi per tutte le scene e volumi di navigazione per le 52 mappe che li contengono. Le quattro scene di Misfortune in Morocco usano ancora la logica dedicata della 00.06. Le altre 57 ora usano EVT7 e una parte delle classi del gioco. Le guardie impiegano modelli provvisori. L'avvio di una scena non garantisce di poterla terminare.
 
 Le sequenze con comando di chiusura e CanSkip attendono Croce. Il port esegue i messaggi di chiusura e rispetta OneTimeOnly. Regia, dialoghi, audio delle sequenze e scelte interattive restano incompleti. L'atrio di T01S02 è separato dal set iniziale. Il comando originale del livello colloca Cate al punto ptp dopo il salto della sequenza. Il briefing la riconsegna al punto ptp2. In fondo al corridoio la chiusura della porta edoor1 avvia la discesa della cabina. Il piano della cabina è approssimato da una superficie rettangolare. Gli attacchi tra oggetti mobili restano incompleti.
 
@@ -67,7 +71,9 @@ python3 port/import_source.py "/percorso/nolfsrc-f5bdcc130c4bbd71ef9f4ad184f5e69
 
 L'importatore verifica lo SHA-256 dello ZIP e preserva i sorgenti in upstream/nolf. La build genera i file adattati in build/generated. Le dipendenze esterne della build Windows non sono incluse nel download. Il convertitore verifica i sette REZ contro il manifest GOTY Europa e genera 61 coppie di file .bin e .col. Le texture sono lette direttamente dai due REZ principali tramite offset specifici di quella versione.
 
-Per aggiornare dalla 00.08 installare il VPK della 00.09 e unire data/NOLF10001 dell’archivio di aggiornamento a ux0:data/NOLF10001, sostituendo i file omonimi. Sono necessari i nuovi file cast.bin e poses.bin insieme agli eventi e alla geometria di T01S03. Da versioni precedenti o per una nuova installazione eseguire la conversione completa. Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
+Con i dati GOTY già convertiti e il VPK compilato, `python3 -B port/package_update.py` crea e verifica il pacchetto locale della 00.10.
+
+Per aggiornare dalla 00.08 o 00.09 installare il VPK della 00.10 e unire data/NOLF10001 dell’archivio di aggiornamento a ux0:data/NOLF10001, sostituendo i file omonimi. Sono necessari i nuovi file cast.bin e poses.bin insieme agli eventi e alla geometria di T01S03. Da versioni precedenti o per una nuova installazione eseguire la conversione completa. Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
 
 ## Comandi
 
@@ -78,7 +84,10 @@ Per aggiornare dalla 00.08 installare il VPK della 00.09 e unire data/NOLF10001 
 | Quadrato / triangolo | Ricaricare / cambiare arma tra quelle disponibili |
 | Croce | Interagire, riprovare o passare alla scena successiva |
 | Cerchio | Saltare o risalire in acqua |
-| Sinistra | Immergersi |
+| Sinistra | Immergersi in acqua o camminare lentamente a terra in T01S03 |
+| L + destra | Accendere o spegnere la torcia di addestramento |
+| L + quadrato | Lanciare la moneta dopo la raccolta |
+| Su / giù e Croce nei dialoghi | Scegliere una risposta e confermarla |
 | Destra | Mostrare o nascondere obiettivo persistente e indicatori di aiuto |
 | Su / giù in missione | Attivare o disattivare lo zoom fisso / mettere in pausa o riprendere |
 | Su / giù in esplorazione | Cambiare mappa e azzerare lo stato della scena |
@@ -122,7 +131,7 @@ Il [test host 00.03](docs/mission-0003.txt) in tests/mission.cpp cerca percorsi 
 
 Il [replay assistito 00.02](docs/vita3k-mission-0002.txt) ha raggiunto quattro uscite in Vita3K, con nove eliminazioni nella prima scena e due nella seconda. La terza e la quarta verificano solo i passaggi tra obiettivi. Il VPK provato ha SHA-256 `7b6008f2e5f108f038e22c38309fd228ceaa05ebd392f4b4907d7223d2f4010d`. Il log dell'emulatore riporta 79 righe EXC_BAD_ACCESS, anche se il replay ha raggiunto la schermata finale. Non è stata verificata la stabilità su console. Il suggerimento X Continue può restare visibile anche alla fine del prototipo.
 
-`./test.sh` verifica gli archivi convertiti e i percorsi logici con dati reali. I test C++ usano AddressSanitizer e UndefinedBehaviorSanitizer. Il controllo degli asset copre UV, indici, dimensioni, 14 mesh e 42 sequenze di animazione.
+`./test.sh` verifica gli archivi convertiti e i percorsi logici con dati reali. I test C++ usano AddressSanitizer e UndefinedBehaviorSanitizer. Il controllo degli asset copre UV, indici, dimensioni, 17 mesh e 51 sequenze di animazione.
 
 Il [registro della precedente build 00.01 su Vita3K](docs/vita3k-levels.txt) riporta i caricamenti e lo stato GL al termine dell'inizializzazione di ogni mappa. Il test ha caricato 61 geometrie. Il posizionamento a terra è riuscito su 56 mappe. M01S04, M06S03, M10S02, M12S04 e M13S03 usano la telecamera libera. Il percorso automatico in M01S01 ha verificato l'arresto presso la parete e il passaggio nel corridoio. Il log dell'emulatore contiene EXC_BAD_ACCESS durante il cambio delle texture e un errore di rilascio memoria in uscita. Verificare su hardware.
 

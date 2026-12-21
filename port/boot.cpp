@@ -227,7 +227,7 @@ extern "C" void draw_frame(unsigned buttons,int lx,int ly,int rx,int ry) {
             if(state.scene==52 && (buttons&SCE_CTRL_LTRIGGER))state.flashlight=!state.flashlight;
             else play::assist=!play::assist;
         }
-        zoom=(play::scopeToggle || (buttons&SCE_CTRL_LTRIGGER))?(state.gun%2?4.f:1.6f):1.f;
+        zoom=(state.weapons && state.gadget==mission::Gadget::None && (play::scopeToggle || (buttons&SCE_CTRL_LTRIGGER)))?(state.gun%2?4.f:1.6f):1.f;
         if(state.failed || state.exit)dt=0;
         state.spread=zoom>1 ? 0.f : std::min(1.f,.25f+fabsf(axis(lx))+fabsf(axis(ly)));
         float yaw=camera[3]+axis(rx)*dt*2.5f/zoom;
@@ -236,6 +236,11 @@ extern "C" void draw_frame(unsigned buttons,int lx,int ly,int rx,int ry) {
         auto action=play::controls.sample(axis(lx),axis(ly),yaw,pitch,map.body.swimming,
             buttons&SCE_CTRL_CIRCLE,buttons&SCE_CTRL_LEFT,buttons&SCE_CTRL_RTRIGGER,
             press&SCE_CTRL_SQUARE,press&SCE_CTRL_CROSS);
+        // D-pad left already selects the PC duck control. On land it
+        // also lets a digital stick approach guards below running speed.
+        if(state.scene==52 && !map.body.swimming && (buttons&SCE_CTRL_LEFT)){
+            action.x*=.4f;action.z*=.4f;
+        }
         if(state.scene==52 && state.coin && (buttons&SCE_CTRL_LTRIGGER) && (press&SCE_CTRL_SQUARE)){
             action.reload=0;
             if(!state.failed && !state.exit && !mission::inCinema())mission::throwCoin(pitch);

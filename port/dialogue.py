@@ -20,16 +20,32 @@ def subtitles():
     return {int(names[key]):' '.join(text.replace('""','"').split()) for key,text in
             re.findall(r'(?m)^\s*(IDS_\w+)\s+"(.*)"',rc.read_text(encoding='latin1')) if key in names}
 
-def convert(index,out):
+def choices(o,n):
+    if not o.get('Decisions'+n):return
+    cols=[o[key+n].split(';') for key in ('Decisions','RepliesTriggerTarget','RepliesTriggerMsg','Replies')]
+    if len(set(map(len,cols)))!=1 or len(cols[0])>8:raise ValueError(o['Name'])
+    for choice,target,msg,reply in zip(*cols):
+        if not choice.isdigit() or not target or msg.lower() not in ('trigger','on'):
+            raise ValueError((o['Name'],choice,target,msg))
+        reply_id=0 if reply.lower()=='none' else int(reply.split()[1])
+        yield int(choice),reply_id,f'msg {target} {msg.lower()}'
+
+def convert(index,out,only_missing=False):
     ids=set()
     for scene,level,_,_ in chapters(index):
         if scene<4:continue
         for o in objects(rez.read(index['WORLDS/'+level+'.DAT'])):
-            if o['class']=='CinematicTrigger':ids.update(i for _,i in lines(o) if i)
+            if o['class']!='CinematicTrigger':continue
+            for n,i in lines(o):
+                if i:ids.add(i)
+                for choice,reply,_ in choices(o,n):
+                    for voice in (choice,reply):
+                        if voice and f'VOICE/{voice}.WAV' in index:ids.add(voice)
     out.mkdir(exist_ok=True,parents=True)
     def decode(i):
         key=f'VOICE/{i}.WAV'
         if key not in index:return 0
+        if only_missing and (out/f'{i}.pcm').exists():return 1
         data=rez.read(index[key])
         pcm=subprocess.run(['ffmpeg','-v','error','-i','pipe:0','-ac','1','-ar','22050','-f','s16le','pipe:1'],
                            input=data,stdout=subprocess.PIPE,check=True).stdout
@@ -68,19 +84,14 @@ def write(f,o,out,captions):
         if n=='1':
             start=';'.join(c.rstrip(';') for c in (command('DialogueStartTrigger',''),start) if c)
         string(start)
-        # Direct choices with no voiced reply use parallel target/message lists.
-        options=o.get('Decisions'+n,'').split(';')
-        targets=o.get('RepliesTriggerTarget'+n,'').split(';')
-        messages=o.get('RepliesTriggerMsg'+n,'').split(';')
-        replies=o.get('Replies'+n,'').split(';')
-        choices=[]
-        for choice,target,msg,reply in zip(options,targets,messages,replies):
-            if not choice.isdigit() or reply.lower()!='none' or not target or msg.lower()!='trigger':break
-            label=captions.get(int(choice))
-            if not label:break
-            choices.append((label,f'msg {target} trigger'))
-        if len(choices)!=len(options) or len(choices)>8:choices=[]
-        f.write(struct.pack('<I',len(choices)))
-        for label,msg in choices:
-            string(label)
-            string(msg)
+        options=list(choices(o,n))
+        f.write(struct.pack('<I',len(options)))
+        for choice,reply,action in options:
+            string(captions[choice])
+            string(action)
+            for voice in (choice,reply):
+                path=out/'voice'/f'{voice}.pcm'
+                if voice and path.exists():
+                    f.write(struct.pack('<If',voice,path.stat().st_size/44100))
+                    string(captions[voice])
+                else:f.write(struct.pack('<I',0))

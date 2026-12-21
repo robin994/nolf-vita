@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cctype>
 #include <utility>
+#include <map>
 namespace {
 using namespace mission;
 using std::string;
@@ -19,11 +20,20 @@ struct Header {
     unsigned required,count;
 };
 static_assert(sizeof(Header)==112);
+struct ReplyVoice {
+    unsigned id=0;
+    float duration=0;
+    string text;
+};
+struct Choice {
+    string label,command;
+    ReplyVoice voices[2];
+};
 struct Line {
     unsigned id;
     float delay,duration;
     string text,start;
-    std::vector<std::pair<string,string>> choices;
+    std::vector<Choice> choices;
 };
 bool readText(FILE* f,string& value){
     unsigned short len;
@@ -47,6 +57,8 @@ struct Object {
     bool activated=false;
     unsigned char preserve=0;
     unsigned cursor=0;
+    int selected=-1;
+    unsigned replyIndex=0,voiceSerial=0;
     float remaining=0;
     bool speaking=false;
     unsigned hits=0;
@@ -56,6 +68,7 @@ struct Object {
     bool inside=false,playing=false,removed=false;
 };
 std::vector<Object> objects;
+std::map<string,script::EventCounter> counters;
 std::deque<std::pair<string,string>> queue;
 float *cam;
 walk::Collision *world;
@@ -71,7 +84,12 @@ Object* findObj(const string& name){
     return nullptr;
 }
 void fireObject(Object& o){
-    if(o.flags&1)return;
+    if(o.flags&1 || o.removed)return;
+    if(s.scene==52 && !strcmp(o.h.type,"Switch") && starts(o.h.name,"charge")){
+        // A disarmed charge cannot count as a second device.
+        if(o.hits)return;
+        ++s.charges;
+    }
     ++o.hits;
     if(!strcmp(o.h.type,"Trigger") || !strcmp(o.h.type,"ExitTrigger")){
         if(!o.trigger.activate(o.h.required))return;
@@ -127,27 +145,42 @@ void cinemaMessage(Object& o,const string& msg){
     if(o.removed)return;
     if(msg=="on"){
         if(!o.playing){
-            o.playing=true;o.cursor=0;o.speaking=false;
+            o.playing=true;o.cursor=0;o.speaking=false;o.selected=-1;
             o.remaining=o.lines.empty()?0:o.lines[0].delay;
         }
         return;
     }
     if(!o.playing || (msg!="off" && !(msg=="skip" && (o.flags&CanSkip))))return;
-    if(o.speaking && o.cursor<o.lines.size() && s.voice==o.lines[o.cursor].id){
+    if(o.speaking && o.voiceSerial==s.voiceSerial){
         s.voice=0;s.subtitle.clear();++s.voiceSerial;
     }
-    if(o.speaking && !o.lines[o.cursor].choices.empty())s.choices.clear();
+    if(o.speaking && o.selected<0 && !o.lines[o.cursor].choices.empty())s.choices.clear();
     o.playing=false;
     o.removed=o.flags&OneTimeOnly;
     for(auto& cmd:o.cmds)script::run(cmd.c_str());
 }
+void advanceReply(Object& o){
+    auto& choice=o.lines[o.cursor].choices[o.selected];
+    // CinematicTrigger plays the decision, then any spoken answer, before
+    // delivering RepliesTriggerMsg. Silent menus dispatch immediately.
+    while(o.replyIndex<2){
+        auto& voice=choice.voices[o.replyIndex++];
+        if(!voice.id)continue;
+        o.remaining=voice.duration;
+        s.voice=voice.id;s.subtitle=voice.text;o.voiceSerial=++s.voiceSerial;
+        return;
+    }
+    script::run(choice.command.c_str());
+    cinemaMessage(o,"off");
+}
 void dialogueTick(float dt){
     for(auto& o:objects){
         if(!o.playing || o.lines.empty())continue;
-        if(o.speaking && !o.lines[o.cursor].choices.empty())continue;
+        if(o.speaking && o.selected<0 && !o.lines[o.cursor].choices.empty())continue;
         if((o.remaining-=dt)>0)continue;
+        if(o.selected>=0){advanceReply(o);continue;}
         if(o.speaking){
-            if(s.voice==o.lines[o.cursor].id){s.voice=0;s.subtitle.clear();++s.voiceSerial;}
+            if(s.voiceSerial==o.voiceSerial){s.voice=0;s.subtitle.clear();++s.voiceSerial;}
             o.speaking=false;
             if(++o.cursor==o.lines.size()){
                 if(!o.done.empty())script::run(o.done.c_str());
@@ -160,10 +193,10 @@ void dialogueTick(float dt){
         auto& line=o.lines[o.cursor];
         if(!line.start.empty())script::run(line.start.c_str());
         o.speaking=true;o.remaining+=line.duration;
-        s.voice=line.id;s.subtitle=line.text;++s.voiceSerial;
+        s.voice=line.id;s.subtitle=line.text;o.voiceSerial=++s.voiceSerial;
         if(!line.choices.empty()){
             s.selection=0;s.choices.clear();
-            for(auto& c:line.choices)s.choices.push_back(c.first);
+            for(auto& c:line.choices)s.choices.push_back(c.label);
             return;
         }
     }
@@ -193,7 +226,31 @@ void talk(Object& o){
     if(!o.preserve)command.clear();
     o.activated=!o.activated;
 }
+// Slots 14..24 match lighting.TRAINING_PROPS. Collected items cannot
+// be restored by a subsequent "hidden false" command for a display prop.
+unsigned propBit(const string& name){
+    static constexpr const char* props[]={"armor0","lock1","lock2","dummy1",
+        "petri1","walther1","delisle1","lockpick","barrette","coin","decay"};
+    for(unsigned j=0;j<11;++j)if(name==props[j])return 1u<<(14+j);
+    return 0;
+}
 void dispatch(const string& n,const string& m){
+    if(s.scene==52){
+        if(m=="hidden true")s.hiddenProps|=propBit(n);
+        if(m=="hidden false")s.hiddenProps&=~propBit(n);
+        if(n=="decayai" && m=="destroy"){
+            if(auto a=actor(n)){a->hp=0;s.corpse=true;}
+        }
+        if(n=="player" && m=="resetinventory"){
+            s.weapons=0;s.reload=s.cooldown=s.recoil=0;
+            s.lockpick=s.poison=s.coin=s.powder=false;
+            s.equip(Gadget::None);
+        }
+    }
+    if(!counters.empty()){
+        auto counter=counters.find(n);
+        if(counter!=counters.end())counter->second.TriggerMsg(nullptr,m.c_str());
+    }
     if(s.scene>4 && m=="activate" && actor(n)){
         if(auto obj=findObj(n))talk(*obj);
         return;
@@ -209,6 +266,7 @@ void dispatch(const string& n,const string& m){
         for(auto& o:objects)if(n==o.h.name){
             if(!strcmp(o.h.type,"CinematicTrigger"))cinemaMessage(o,m);
             if(o.targetModel && (m=="on" || m=="off")){
+                if(n=="targakf" && m=="on")s.rangeHits=0;
                 o.running=m=="on";o.segment=0;o.elapsed=0;o.hit=false;
                 o.targetModel->offset={};
             }
@@ -221,7 +279,7 @@ void dispatch(const string& n,const string& m){
             int id=name=="p38"?0:name=="dragunov"?1:name=="revolver"?2:name=="delisle"?3:-1;
             if(id>=0 && s.capacity[id]){
                 if(starts(m,"acquireweapon "))s.weapons|=1u<<id;
-                if(s.weapons&(1u<<id)){s.gun=id;s.reload=0;}
+                if(s.weapons&(1u<<id)){s.gun=id;s.reload=0;s.equip(Gadget::None);}
             }
         }
         if(m=="objective removeall")script::objective("removeall",0);
@@ -339,15 +397,26 @@ void interact(bool use){
                hypotf(p.x-cam[0],p.z-cam[2])<40 && fabsf(p.y-cam[1])<62 && world->visible(eye(),p)){
                 const auto& item=o.cmds[0];
                 int id=starts(item,"revolver")?2:starts(item,"delisle")?3:-1;
-                if(id>=0){s.weapons|=1u<<id;s.gun=id;s.reload=0;}
+                if(id>=0){s.weapons|=1u<<id;s.gun=id;s.reload=0;s.equip(Gadget::None);}
                 else if(item=="barrette,barrettelockpick")s.lockpick=true;
+                else if(item=="barrette,barrettepoison")s.poison=true;
                 else if(item=="coin")s.coin=true;
                 else if(item=="decay powder")s.powder=true;
                 else continue;
+                if(s.scene==52){
+                    if(starts(item,"barrette,")){s.hiddenProps|=propBit("lockpick");s.equip(Gadget::Barrette);}
+                    if(item=="coin"){s.hiddenProps|=propBit("coin");s.equip(Gadget::Coin,2);}
+                    if(item=="decay powder"){s.hiddenProps|=propBit("decay");s.equip(Gadget::Powder,2);}
+                }
                 o.removed=true;
                 for(size_t j=1;j<o.cmds.size();++j)script::run(o.cmds[j].c_str());
             }
-            if(s.scene==52 && !strcmp(o.h.type,"Intelligence") && !o.cmds.empty()){
+            if(s.scene==52 && !strcmp(o.h.type,"Switch") && starts(o.h.name,"charge") && o.hits)continue;
+            bool dummy=!strcmp(o.h.type,"PoisonDummy");
+            bool corpse=s.corpse && !strcmp(o.h.name,"decayai");
+            if(s.scene==52 && (dummy || corpse || (!strcmp(o.h.type,"Intelligence") && !o.cmds.empty()))){
+                if(corpse)p.y-=36;
+                if(dummy && !closest)best=100;
                 float d=distance(eye(),p);
                 float forward=(p.x-cam[0])*sinf(cam[3])+(p.z-cam[2])*cosf(cam[3]);
                 if(d<best && forward>0 && world->visible(eye(),p)){best=d;closest=&o;}
@@ -361,6 +430,9 @@ void interact(bool use){
                 }
             }
             if(!strcmp(o.h.type,"Switch") || (s.scene==52 && !strcmp(o.h.type,"Lock"))){
+                // Lock origins are inside the gate AABB. Aim for the
+                // exposed keyhole on its approach side, keeping walls solid.
+                if(!strcmp(o.h.type,"Lock"))p.z+=4;
                 float d=distance(eye(),p);
                 if(d<best && world->visible(eye(),p)){best=d;closest=&o;}
             }
@@ -372,7 +444,17 @@ void interact(bool use){
         }
         if(closest){
             s.hint=closest->flags&1?"Locked":"X  Use";
-            if(!strcmp(closest->h.type,"Intelligence")){
+            if(!strcmp(closest->h.type,"PoisonDummy")){
+                s.hint=s.poisonTime>0?"Poisoned":s.poison?"X  Use poisoned barrette":"Barrette required";
+                if(use && s.poison && s.pickCooldown<=0 && s.poisonTime<=0){
+                    // GOTY WEAPONS.TXT BarrettePoison: 10 instant + 5/s for 3s.
+                    s.equip(Gadget::Barrette,2);
+                    s.dummyDamage+=10;s.poisonTime=3;s.pickCooldown=.8f;
+                }
+            }else if(s.corpse && !strcmp(closest->h.name,"decayai")){
+                s.hint=s.powder?"X  Use decay powder":"Decay powder required";
+                if(use && s.powder){s.equip(Gadget::Powder,1);s.corpse=false;s.powder=false;closest->removed=true;}
+            }else if(!strcmp(closest->h.type,"Intelligence")){
                 s.hint="X  Collect intelligence";
                 if(use){
                     closest->removed=true;
@@ -388,10 +470,17 @@ void interact(bool use){
                 s.hint=s.lockpick?"X  Pick lock":"Lockpick required";
                 if(use && s.lockpick && s.pickCooldown<=0){
                     s.pickCooldown=.8f;
+                    s.equip(Gadget::Barrette,1);
                     fireObject(*closest);
-                    if(closest->hits>=closest->h.required)closest->removed=true;
+                    if(closest->hits>=closest->h.required){
+                        closest->removed=true;
+                        s.hiddenProps|=propBit(closest->h.name);
+                    }
                 }
-            }else if(use)fireObject(*closest);
+            }else{
+                if(s.scene==52 && !(closest->flags&1) && starts(closest->h.name,"charge"))s.hint="X  Disarm";
+                if(use)fireObject(*closest);
+            }
         }
         drain();
         return;
@@ -467,7 +556,7 @@ void shoot(float pitch){
         best=fraction*best;targetHit=&o;
     }
     if(targetHit){
-        targetHit->hit=true;
+        targetHit->hit=true;++s.rangeHits;
         fireObject(*targetHit);
         return;
     }
@@ -712,7 +801,7 @@ void receive(const char* n,const char* m){if(queue.size()<512)queue.emplace_back
 namespace mission {
 Session s;
 void throwCoin(float pitch){
-    if(s.coin && s.pickCooldown<=0){tossCoin(pitch);s.pickCooldown=.8f;}
+    if(s.coin && s.pickCooldown<=0){s.equip(Gadget::Coin,1);tossCoin(pitch);s.pickCooldown=.8f;}
 }
 bool inCinema(){return s.scene>4 && (!s.choices.empty() || currentCinema());}
 Point eye(){return {cam[0],cam[1]+25,cam[2]};}
@@ -721,12 +810,17 @@ float distance(Point a,Point b){
     return sqrtf(x*x+y*y+z*z);
 }
 bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry entry){
-    cam=camera;world=&map;objects.clear();queue.clear();script::reset(entry);resetShots();
+    cam=camera;world=&map;objects.clear();counters.clear();queue.clear();script::reset(entry);resetShots();
     client::reset();
-    s={};s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
+    s={};
+    if(scene==52){
+        s.weapons=0;
+        s.hiddenProps=propBit("petri1")|propBit("walther1")|propBit("delisle1");
+    }
+    s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f)||(memcmp(magic,"EVT2",4) && memcmp(magic,"EVT3",4) && memcmp(magic,"EVT4",4) && memcmp(magic,"EVT5",4) && memcmp(magic,"EVT6",4))||fread(guns,sizeof(Gun),magic[3]=='6'?4:2,f)!=(magic[3]=='6'?4u:2u))return false;
-    for(int i=0;i<(magic[3]=='6'?4:2);++i){
+    if(!fread(magic,4,1,f)||(memcmp(magic,"EVT2",4) && memcmp(magic,"EVT3",4) && memcmp(magic,"EVT4",4) && memcmp(magic,"EVT5",4) && memcmp(magic,"EVT6",4) && memcmp(magic,"EVT7",4))||fread(guns,sizeof(Gun),magic[3]>='6'?4:2,f)!=(magic[3]>='6'?4u:2u))return false;
+    for(int i=0;i<(magic[3]>='6'?4:2);++i){
         auto& g=guns[i];
         if(g.nMinPerturb<0 || g.nMinPerturb>g.nMaxPerturb || g.nMaxPerturb>1000 ||
            g.clip<1 || g.clip>100 || g.range<1 || g.delay<=0 || !(g.decay>0 && g.decay<5) ||
@@ -746,14 +840,24 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
         Object o{h,{}};
         if(magic[3]>='3' && !fread(&o.trigger.m_nNumActivations,4,1,f))return false;
         if(magic[3]>='4'){
-            if(!fread(&o.dims,12,1,f) || !fread(&o.flags,4,1,f) || o.flags>(scene==52 && magic[3]=='6' && starts(h.type,"AI_BAD_")?511u:!strcmp(h.type,"CinematicTrigger")?127u:7u))return false;
+            if(!fread(&o.dims,12,1,f) || !fread(&o.flags,4,1,f) || o.flags>(scene==52 && magic[3]>='6' && starts(h.type,"AI_BAD_")?511u:!strcmp(h.type,"CinematicTrigger")?127u:7u))return false;
             for(float d:{o.dims.x,o.dims.y,o.dims.z})if(!(d>=0 && d<100000))return false;
         }
-        if(magic[3]=='6' && starts(h.type,"AI_")){
+        if(magic[3]=='7' && !strcmp(h.type,"EventCounter")){
+            if(h.count || counters.size()>=128 || counters.count(h.name))return false;
+            auto& counter=counters[h.name];
+            counter.m_bLocked=o.flags&1;
+            if(!fread(&counter.m_nCurVal,4,1,f) || counter.m_nCurVal<0)return false;
+            for(auto& e:counter.m_EventData)
+                if(!fread(&e.nValue,4,1,f) || !readText(f,e.hstrIncToValCmd) ||
+                   !readText(f,e.hstrDecToValCmd))return false;
+            continue;
+        }
+        if(magic[3]>='6' && starts(h.type,"AI_")){
             if(!fread(&o.preserve,1,1,f) || o.preserve>1 || !readText(f,o.activation[0]) ||
                !readText(f,o.activation[1]))return false;
         }
-        if(magic[3]=='6' && !strcmp(h.type,"CinematicTrigger")){
+        if(magic[3]>='6' && !strcmp(h.type,"CinematicTrigger")){
             unsigned count;
             if(!fread(&count,4,1,f) || count>20 || !readText(f,o.done))return false;
             o.lines.resize(count);
@@ -764,10 +868,17 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
                 unsigned options;
                 if(!fread(&options,4,1,f) || options>8)return false;
                 line.choices.resize(options);
-                for(auto& item:line.choices)if(!readText(f,item.first)||!readText(f,item.second))return false;
+                for(auto& item:line.choices){
+                    if(!readText(f,item.label)||!readText(f,item.command))return false;
+                    if(magic[3]=='7')for(auto& voice:item.voices){
+                        if(!fread(&voice.id,4,1,f))return false;
+                        if(voice.id && (!fread(&voice.duration,4,1,f) ||
+                           !(voice.duration>0 && voice.duration<=3600) || !readText(f,voice.text)))return false;
+                    }
+                }
             }
         }
-        if(magic[3]=='6' && !strcmp(h.type,"RangeTrack")){
+        if(magic[3]>='6' && !strcmp(h.type,"RangeTrack")){
             char model[48];unsigned count;
             if(!fread(model,48,1,f)||model[47]||!fread(&count,4,1,f)||count<2||count>128)return false;
             for(auto& d:map.doors)if(!strcmp(d.data.name,model))o.targetModel=&d;
@@ -831,9 +942,10 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
     if(s.scene>4){
         s.pickCooldown-=dt;
         if(!s.choices.empty()){
-            if(use)for(auto& o:objects)if(o.playing && o.speaking && s.selection<o.lines[o.cursor].choices.size()){
-                script::run(o.lines[o.cursor].choices[s.selection].second.c_str());
-                cinemaMessage(o,"off");
+            if(use)for(auto& o:objects)if(o.playing && o.speaking && o.selected<0 && s.selection<o.lines[o.cursor].choices.size()){
+                o.selected=int(s.selection);o.replyIndex=0;
+                s.choices.clear();
+                advanceReply(o);
                 drain();
                 break;
             }
@@ -856,7 +968,20 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
     }
     s.time+=dt;s.sinceShot+=dt;s.cooldown-=dt;s.hurt-=dt;
     script::update(dt);drain();
-    if(s.scene==52){updateTargets(dt);drain();}
+    if(s.scene==52){
+        updateTargets(dt);
+        if(s.poisonTime>0){
+            s.poisonTime=std::max(0.f,s.poisonTime-dt);
+            s.dummyDamage=10+5*(3-s.poisonTime);
+            auto dummy=findObj("dummy1");
+            if(dummy && !dummy->removed && s.dummyDamage>=dummy->h.required){
+                for(auto& cmd:dummy->cmds)script::run(cmd.c_str());
+                dummy->removed=true;
+                s.hiddenProps|=propBit("dummy1");
+            }
+        }
+        drain();
+    }
     if(s.failed || s.exit)return -1;
     s.recoil=std::max(0.f,s.recoil-s.decay*dt);
     int sound=-1;
@@ -864,9 +989,10 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
         int count=std::min(s.reserve[s.gun],guns[s.gun].clip-s.ammo[s.gun]);
         s.ammo[s.gun]+=count;s.reserve[s.gun]-=count;
     }
-    if(swap){s.sinceShot=10;do{s.gun=(s.gun+1)%4;}while(!(s.weapons&(1u<<s.gun)));s.reload=0;s.cooldown=.35f;}
-    if(reload && s.reserve[s.gun] && s.reload<=0 && s.ammo[s.gun]<guns[s.gun].clip)s.reload=1.55f;
-    if(fire && s.cooldown<=0 && s.reload<=0 && s.ammo[s.gun]){
+    if(s.gadget==Gadget::Powder && !s.powder && s.time-s.gadgetStart>=1.5f)s.equip(Gadget::None);
+    if(swap && s.weapons){s.equip(Gadget::None);s.sinceShot=10;do{s.gun=(s.gun+1)%4;}while(!(s.weapons&(1u<<s.gun)));s.reload=0;s.cooldown=.35f;}
+    if(s.gadget==Gadget::None && s.weapons && reload && s.reserve[s.gun] && s.reload<=0 && s.ammo[s.gun]<guns[s.gun].clip)s.reload=1.55f;
+    if(s.gadget==Gadget::None && s.weapons && fire && s.cooldown<=0 && s.reload<=0 && s.ammo[s.gun]){
         --s.ammo[s.gun];s.cooldown=guns[s.gun].delay*.001f;
         s.sinceShot=0;sound=s.gun;shoot(pitch);drain();
         s.recoil=guns[s.gun].recoil*.01745329f;

@@ -14,19 +14,23 @@ def actors(index, out):
     import numpy as np
     base=Skeleton(rez.read(index['CHARS/MODELS/BASEMODEL.ABC']))
     names=['OVERCOATAGENT_ACTION','UNITYCOUNCIL_ACTION','MALEBYSTANDER_CASUAL',
-           'MOROCCANAGENT_ACTION','WALTHER','DRAGUNOV','FEMALEBYSTANDER_ACTION','MALEBYSTANDER_STYLE6','S&W','DELISLE','MALEBYSTANDER_STYLE4','UNITYAGENT_ACTION']
+           'MOROCCANAGENT_ACTION','WALTHER','DRAGUNOV','FEMALEBYSTANDER_ACTION','MALEBYSTANDER_STYLE6','S&W','DELISLE','MALEBYSTANDER_STYLE4','UNITYAGENT_ACTION',
+           'BARRET','COIN','DECAY']
     with (out/'cast.bin').open('wb') as f, (out/'poses.bin').open('wb') as anim:
-        anim.write(b'ABC4')
+        anim.write(b'ABC5')
         for actor in names:
-            weapon=actor in ('WALTHER','DRAGUNOV','S&W','DELISLE')
+            weapon=actor in ('WALTHER','DRAGUNOV','S&W','DELISLE','BARRET','COIN','DECAY')
             if weapon:
                 path='GUNS/MODELS_PV/'+actor+'_PV.ABC'
-                skins=['GUNS/SKINS_PV/'+s+'_PV.DTX' for s in [actor,'CASUALHANDS']]
+                skins=['GUNS/SKINS_PV/'+s+'_PV.DTX' for s in [actor,'ACTIONHANDS' if actor=='DECAY' else 'CASUALHANDS']]
                 clips=['idle_0','fire','reload']
+                if actor=='BARRET':clips=['idle_0','fire','altfire']
+                if actor in ('COIN','DECAY'):clips=['idle_0','fire','select']
             else:
                 path='CHARS/MODELS/'+actor+'.ABC'
                 skins=['CHARS/SKINS/'+actor+s+'.DTX' for s in ['', '_HEAD']]
                 clips=['3stgd','3stwagd','stpn']
+                if actor=='MALEBYSTANDER_STYLE4':clips[2]='dt'
                 if 'AGENT' in actor:
                     prefix='2' if actor.startswith('OVERCOAT') else '1'
                     clips=[prefix+s for s in ('stguai','strugd','stgufi')]
@@ -104,7 +108,12 @@ def write_target(f,track,placed):
     # The four range targets have only translations. The first key is the
     # track origin, offset from the world model pivot.
     if len(keys)<2 or any(any(k['Rotation']) for k in keys):raise ValueError(name)
-    damage=target['DamageTriggerMessage'].encode('latin1')
+    # GOTY misses the closing parenthesis of the outer Fade command on
+    # all four targets. Otherwise the parser swallows the stop unlock.
+    damage=target['DamageTriggerMessage']
+    first,sep,rest=damage.partition(';')
+    if first.count('(')==first.count(')')+1 and 'Fade Color' in first:first+=')'
+    damage=(first+sep+rest).encode('latin1')
     f.write(struct.pack('<48s40s4fIIi3fI',track['Name'].lower().encode(),b'RangeTrack',
                         *track['Pos'],0,1,1,0,0,0,0,0))
     f.write(struct.pack('<48sI',name.encode(),len(keys)))
@@ -124,12 +133,28 @@ def logic(index,out):
         data=rez.read(index['WORLDS/'+level+'.DAT'])
         with (out/(level+'.evt')).open('wb') as f:
             guns=weapons(index,generic)
-            f.write(b'EVT6'+guns[4:] if generic else guns)
+            f.write(b'EVT7'+guns[4:] if generic else guns)
             placed=list(objects(data))
             for o in placed:
                 if level=='T01S03' and o['class']=='KeyFramer':
                     write_target(f,o,placed)
                 tag=o['class']
+                if level=='T01S03' and tag=='Prop' and o['Name']=='Dummy1':
+                    cmd=o['DeathTriggerMessage'].encode('latin1')
+                    f.write(struct.pack('<48s40s4fIIi3fIH',b'dummy1',b'PoisonDummy',*o['Pos'],0,
+                             int(o['HitPoints']),1,0,0,0,0,0,len(cmd))+cmd)
+                    continue
+                if generic and tag=='EventCounter':
+                    f.write(struct.pack('<48s40s4fIIi3fI',o['Name'].lower().encode('latin1'),
+                        b'EventCounter',*o['Pos'],0,1,0,0,0,0,0,int(bool(o.get('Locked')))))
+                    f.write(struct.pack('<i',int(o['StartingValue'])))
+                    for j in range(1,6):
+                        key=f'Event{j}'
+                        f.write(struct.pack('<i',int(o[key+'Value'])))
+                        for direction in ('Inc','Dec'):
+                            cmd=o[key+direction+'ToValCmd'].encode('latin1')
+                            f.write(struct.pack('<H',len(cmd))+cmd)
+                    continue
                 if generic and o.get('ClosedCommand'):
                     cmd=o['ClosedCommand'].encode('latin1')
                     f.write(struct.pack('<48s40s4fIIi3fIH',o['Name'].lower().encode('latin1'),

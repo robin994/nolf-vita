@@ -27,7 +27,14 @@ struct Actor {
     std::vector<navigation::Step> pursuit;
     bool hostile() const {return model==0 || model==3;}
 };
+enum class Gadget { None, Barrette, Coin, Powder };
 struct Session {
+    Gadget gadget=Gadget::None;
+    int gadgetMotion=0;
+    float gadgetStart=0;
+    void equip(Gadget item,int motion=0){
+        gadget=item;gadgetMotion=motion;gadgetStart=time;
+    }
     std::vector<Actor> actors;
     Point mark;
     int scene,phase,kills,health,gun,ammo[4],capacity[4],reserve[4],goal,disarmed,rescues,searches,routes;
@@ -40,7 +47,12 @@ struct Session {
     unsigned collected=0; // T01S03 intelligence 0..13 and armor prop 14
     std::vector<std::string> choices;
     unsigned selection=0;
-    bool lockpick=false,coin=false,powder=false;
+    unsigned hiddenProps=0;
+    bool lockpick=false,coin=false,powder=false,poison=false;
+    bool corpse=false;
+    unsigned rangeHits=0;
+    float poisonTime=0,dummyDamage=0;
+    unsigned charges=0;
     float pickCooldown=0;
     float movement=0;
     bool flashlight=false;

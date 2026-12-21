@@ -8,8 +8,8 @@
 namespace play {
 static campaign::Catalog catalog;
 static_assert(levelCount==campaign::Catalog::size);
-static Mesh cast[14];
-static SharedTexture look[14][2];
+static Mesh cast[17];
+static SharedTexture look[17][2];
 static bool available,active,explore;
 static GLuint atlas;
 static unsigned char widths[128];
@@ -58,13 +58,13 @@ struct Clip {
     std::vector<unsigned> times;
     std::vector<float> positions;
 };
-static Clip clips[14][3];
-static unsigned vertices[14];
+static Clip clips[17][3];
+static unsigned vertices[17];
 static bool load_poses(FILE* f){
     char magic[4];
-    if(!fread(magic,4,1,f)||memcmp(magic,"ABC4",4))return false;
+    if(!fread(magic,4,1,f)||memcmp(magic,"ABC5",4))return false;
     size_t budget=16*1024*1024;
-    for(int id=0;id<14;id++){
+    for(int id=0;id<17;id++){
         unsigned n;
         if(!fread(&n,4,1,f)||n!=vertices[id])return false;
         for(auto& clip:clips[id]){
@@ -107,7 +107,7 @@ static bool meshes(FILE* f){
         unsigned count=m.count[0]+m.count[1];
         if(fread(m.vertices,24,n,f)!=n||fread(m.indices,2,count,f)!=count)return false;
         for(unsigned j=0;j<count;j++)if(m.indices[j]>=n)return false;
-        for(int k=0;k<(slot>=12?1:2);++k){
+        for(int k=0;k<(slot>=15?1:2);++k){
             auto& skin=look[slot][k];
             unsigned bytes;
             if(!fread(&bytes,4,1,f))return false;
@@ -315,11 +315,7 @@ static void marker(walk::Point pos,bool enemy){
     color(1,enemy?.16f:.83f,enemy?.10f:.2f,1);
     quad(u-6,v-3,12,5);quad(u-2,v,4,6);
 }
-static void caption(const std::string& text){
-    if(text.empty())return;
-    if(used)flush();
-    used=0;
-    std::string rows[5];
+static unsigned wrapText(const std::string& text,std::string* rows){
     size_t i=0;
     unsigned count=0;
     while(count<5 && i<text.size()){
@@ -337,6 +333,14 @@ static void caption(const std::string& text){
         i=end;
         while(i<text.size() && text[i]==' ')++i;
     }
+    return count;
+}
+static void caption(const std::string& text){
+    if(text.empty())return;
+    if(used)flush();
+    used=0;
+    std::string rows[5];
+    unsigned count=wrapText(text,rows);
     float y=460-count*23;
     color(0,0,0,.78f);quad(46,y-6,868,count*23+10);
     color(1,1,1,1);
@@ -361,22 +365,47 @@ static void draw(){
         glPushMatrix();glTranslatef(a.pos.x,a.pos.y,a.pos.z);
         glRotatef(a.yaw*57.29578f,0,1,0);drawMesh(a.model);
         if(a.hostile()){
-            int held=a.model==0?12:13;
+            int held=a.model==0?15:16;
             pose(held,motion,clock);drawMesh(held);
         }
         glPopMatrix();
     }
-    if(zoom==1){
+    if(s.corpse){
+        for(auto& a:s.actors)if(a.name=="decayai"){
+            pose(a.model,2,(clips[a.model][2].times.back()-1)*.001f);
+            float ground=a.pos.y;
+            map.stand(a.pos.x,a.pos.z,ground);
+            float low=1e6f;
+            for(unsigned j=0;j<vertices[a.model];++j)low=std::min(low,cast[a.model].vertices[j].xyz[1]);
+            glPushMatrix();glTranslatef(a.pos.x,ground-45-low,a.pos.z);
+            glRotatef(a.yaw*57.29578f,0,1,0);
+            drawMesh(a.model);glPopMatrix();
+        }
+    }
+    bool gadget=s.gadget!=mission::Gadget::None;
+    if(zoom==1 && (s.weapons || gadget)){
         glClear(GL_DEPTH_BUFFER_BIT);
         glMatrixMode(GL_PROJECTION);glLoadIdentity();
         glFrustumf(-.0132353f,.0132353f,-.008098f,.008098f,.01f,16);
         glMatrixMode(GL_MODELVIEW);glLoadIdentity();
         glScalef(1,1,-1);
-        glTranslatef(.4f,s.gun%2?-1.f:-.5f,s.gun%2?.7f:1.3f);
         int weapon=s.gun<2?4+s.gun:6+s.gun;
-        if(s.reload>0)pose(weapon,2,1.55f-s.reload);
-        else if(s.sinceShot*1000<clips[weapon][1].times.back())pose(weapon,1,s.sinceShot);
-        else pose(weapon,0,s.time);
+        if(gadget){
+            // First-person Pos values from GOTY WEAPONS.TXT.
+            static constexpr float offsets[][3]={{.4f,-.8f,1.9f},{.3f,-.5f,1.9f},{.3f,-.8f,1.8f}};
+            unsigned index=unsigned(s.gadget)-1;
+            weapon=12+index;
+            auto p=offsets[index];
+            glTranslatef(p[0],p[1],p[2]);
+            float elapsed=s.time-s.gadgetStart;
+            int motion=elapsed*1000<clips[weapon][s.gadgetMotion].times.back()?s.gadgetMotion:0;
+            pose(weapon,motion,elapsed);
+        }else{
+            glTranslatef(.4f,s.gun%2?-1.f:-.5f,s.gun%2?.7f:1.3f);
+            if(s.reload>0)pose(weapon,2,1.55f-s.reload);
+            else if(s.sinceShot*1000<clips[weapon][1].times.back())pose(weapon,1,s.sinceShot);
+            else pose(weapon,0,s.time);
+        }
         drawMesh(weapon);
     }
     glDisableClientState(GL_VERTEX_ARRAY);glDisableClientState(GL_TEXTURE_COORD_ARRAY);glDisableClientState(GL_COLOR_ARRAY);
@@ -421,12 +450,14 @@ static void draw(){
         // HUDLayout0, with 640x480 offsets anchored to widescreen edges.
         color(0,0,0,.52f);quad(18,505,116,16);
         color(1,1,1,.65f);quad(19,506,s.health*1.13f,14,16.5f,.5f,2,11);
-        color(1,1,1,1);quad(833,492,27,27,32,0,24,24);
-        char ammo[32];
-        snprintf(ammo,sizeof(ammo),"%d/%d",s.ammo[s.gun],s.reserve[s.gun]);
-        color(0,0,0,1);label(864,494,ammo);
-        color(.94f,.94f,.5f,1);label(863,493,ammo);
-        if(s.reload>0)label(840,465,"Reload");
+        if(s.weapons && !gadget){
+            color(1,1,1,1);quad(833,492,27,27,32,0,24,24);
+            char ammo[32];
+            snprintf(ammo,sizeof(ammo),"%d/%d",s.ammo[s.gun],s.reserve[s.gun]);
+            color(0,0,0,1);label(864,494,ammo);
+            color(.94f,.94f,.5f,1);label(863,493,ammo);
+            if(s.reload>0)label(840,465,"Reload");
+        }
         if(s.goal && (s.time<4 || assist)){
             color(0,0,0,1);label(26,24,script::label(s.goal));
             color(1,1,1,1);label(25,23,script::label(s.goal));
@@ -442,11 +473,23 @@ static void draw(){
     }
     caption(s.time<s.intelUntil && s.subtitle.empty()?s.intelText:s.subtitle);
     if(!s.choices.empty()){
-        color(.02f,.03f,.05f,.94f);quad(224,90,512,66+30*s.choices.size());
-        color(1,.82f,.3f,1);label(260,105,"Up / Down     X  Select");
+        if(used){flush();used=0;}
+        float y=42;
+        color(0,0,0,.92f);quad(46,y-4,868,33);
+        color(1,.82f,.3f,1);label(62,y,"Up / Down     X  Select");
+        y+=33;
         for(unsigned j=0;j<s.choices.size();j++){
-            if(j==s.selection){color(.55f,.2f,.04f,1);quad(240,139+j*30,480,28);}
-            color(1,1,1,1);label(260,142+j*30,s.choices[j].c_str());
+            std::string rows[5];
+            unsigned count=wrapText(s.choices[j],rows);
+            if(j==s.selection)color(.55f,.2f,.04f,1);
+            else color(.02f,.03f,.05f,.94f);
+            quad(46,y-4,868,23*count+10);
+            color(1,1,1,1);
+            for(unsigned k=0;k<count;++k){
+                label(62,y,rows[k].c_str());y+=23;
+                flush();used=0;
+            }
+            y+=10;
         }
     }
     if(paused){

@@ -76,6 +76,10 @@ def atlas(maps):
     return w,h,pixels,coords
 
 
+# DAT3 bit 14 selects independently visible props in the T01S03 scene.
+TRAINING_PROPS=('Armor0','Lock1','Lock2','Dummy1','Petri1','Walther1','Delisle1',
+                'Lockpick','Barrette','Coin','Decay')
+
 def scenery(idx,data,batches,width,height,level):
     import contextlib
     import io
@@ -99,7 +103,8 @@ def scenery(idx,data,batches,width,height,level):
             assert 0<=slot<14 and not o['PhotoOnly']
             group=0x4000+slot
             o=dict(o,**intel[o['Type']])
-        elif intel and o['Name']=='Armor0':group=0x4000+14
+        elif intel and o['Name'] in TRAINING_PROPS:
+            group=0x4000+14+TRAINING_PROPS.index(o['Name'])
         elif o['class'] not in ('Prop','PropType') or not o.get('Visible'):continue
         name=path(o['Filename'])
         skins=[path(k) for k in o['Skin'].split(';')]

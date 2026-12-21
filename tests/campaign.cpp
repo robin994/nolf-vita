@@ -174,6 +174,180 @@ int main(){
             tick();tick();
             assert(s.voice==13699 && !doorLocked("trainingdoor6"));
             assert(s.collected==1);
+            // Exercise the map's event graph, separately from any playthrough.
+            auto send=[&](const char* name,const char* msg="trigger"){
+                script::receive(name,msg);tick();tick();
+            };
+            auto waitFor=[&](auto condition){
+                for(int j=0;j<1800 && !condition();++j)tick();
+                assert(condition() && !s.failed && !s.exit);
+            };
+            assert(doorLocked("weapdoor11"));
+            for(int j=0;j<4;j++)send("charge1");
+            assert(s.charges==1 && doorLocked("weapdoor11"));
+            send("charge2");send("charge3");send("charge4");
+            assert(s.charges==4 && !doorLocked("weapdoor11"));
+            send("stealthconv","on");
+            waitFor([&]{return script::has(5268) && !doorLocked("walkdoor1");});
+            send("stealthgoal1trig");
+            waitFor([&]{return script::has(5269) && !doorLocked("walkdoor2");});
+            send("stealthgoal2trig");
+            waitFor([&]{return script::has(5270) && !doorLocked("walkdoor3");});
+            send("stealthgoal3trig");
+            waitFor([&]{return !doorLocked("walkdoor4");});
+            send("stealthgoal4trig");
+            assert(script::has(5262));
+            send("labsetup");
+            assert(s.corpse);
+            // Independent, stationary DAT fixtures. No pad replay or route.
+            auto setup=[&](float* origin){
+                f=fopen((path+".col").c_str(),"rb");
+                assert(f && map.load(f));fclose(f);
+                f=fopen((path+".evt").c_str(),"rb");
+                assert(f && mission::begin(f,row.level+1,map,origin,script::Entry::Fresh));
+                fclose(f);
+                tick();
+                if(mission::inCinema())mission::frame(.01f,0,false,false,false,true);
+                tick();
+            };
+            auto use=[](){mission::frame(1.f/60,0,false,false,false,true);};
+            float booth[]={2688,-64,-1780,0};
+            setup(booth);
+            assert(!s.weapons);
+            send("player","acquireweapon delisle");
+            send("targetswitch","unlock");
+            send("targetswitch");
+            script::objective("add",5262);
+            for(unsigned k=0;k<4;k++){
+                walk::Leaf* plate=nullptr;
+                for(auto& d:map.doors)if(!strncmp(d.data.name,"target",6) && d.data.name[6]=='a'+k)plate=&d;
+                assert(plate);
+                waitFor([&]{return mission::distance(plate->offset,{})>.1f;});
+                for(int j=0;j<68;++j)tick();
+                auto b=plate->data.box;
+                auto p=mission::eye();
+                float x=(b.lo.x+b.hi.x)*.5f+plate->offset.x-p.x;
+                float y=(b.lo.y+b.hi.y)*.5f+plate->offset.y-p.y+40.f;
+                float z=(b.lo.z+b.hi.z)*.5f+plate->offset.z-p.z;
+                booth[3]=atan2f(x,z);
+                assert(mission::frame(.01f,atan2f(y,hypotf(x,z)),true,false,false,false)==3);
+                assert(s.rangeHits==k+1);
+            }
+            waitFor([&]{return script::done(5262);});
+            send("player","resetinventory");
+            assert(!s.weapons && mission::frame(.01f,0,true,true,true,false)==-1);
+            float barrette[]={1256,-83,-2132,0};
+            setup(barrette);
+            assert(s.poison && s.lockpick);
+            float gate[]={1293,-83,-2174,3.14159265f};
+            setup(gate);
+            s.lockpick=true;
+            for(int j=0;j<5;++j){
+                assert(!strcmp(s.hint,"X  Pick lock") || !j);
+                use();
+                for(int n=0;n<50;++n)tick();
+            }
+            assert((s.hiddenProps&(3u<<15))==(3u<<15));
+            for(int n=0;n<90;++n)tick();
+            bool gateOpen=false;
+            for(auto& d:map.doors)if(!strcmp(d.data.name,"lockedgate"))gateOpen=d.open;
+            assert(gateOpen);
+            float dummy[]={1392,-83,-2980,1.57079633f};
+            setup(dummy);
+            s.poison=true;
+            use();
+            assert(s.poisonTime>0 && s.dummyDamage==10);
+            waitFor([&]{return s.hiddenProps&(1u<<17);});
+            assert(s.dummyDamage==25 && doorLocked("labdoor3"));
+            send("barrettedrop");
+            assert(!doorLocked("labdoor3") && !s.poison);
+            float powder[]={660,-83,-2128,0};
+            setup(powder);
+            assert(s.powder);
+            float body[]={512,-83,-2112,-1.57079633f};
+            setup(body);
+            send("labsetup");
+            assert(s.corpse);
+            s.powder=true;
+            use();
+            assert(!s.corpse && !s.powder && s.gadget==mission::Gadget::Powder);
+            float coin[]={464,-83,-2900,0};
+            setup(coin);
+            assert(s.coin && s.gadget==mission::Gadget::Coin);
+            auto guard=[&](const char* name)->mission::Actor&{
+                for(auto& a:s.actors)if(a.name==name)return a;
+                std::abort();
+            };
+            auto& observer=guard("coinguard");
+            mission::throwCoin(-.2f);
+            assert(s.gadgetMotion==1 && observer.investigate>0);
+            waitFor([&]{return mission::distance(observer.pos,observer.home)>10;});
+            waitFor([&]{return observer.investigate<=0 && mission::distance(observer.pos,observer.home)<1;});
+            float stealth[]={512,-83,2432,0};
+            setup(stealth);
+            send("detected1","unlock");
+            send("sweens","senses 1");
+            s.movement=96;
+            for(int j=0;j<90;j++)tick();
+            assert(guard("sweens").senses);
+            s.movement=240;
+            waitFor([&]{return !guard("sweens").senses;});
+            s.movement=0;
+            send("stealthgoal1trig");
+            assert(!script::done(5268));
+            send("stealthgoal1setup");
+            assert(guard("sweens").senses);
+            send("stealthgoal1trig");
+            assert(script::done(5268));
+            float light[]={2464,-83,320,0};
+            setup(light);
+            send("detected4","unlock");
+            send("bubba","senses 1");
+            for(int j=0;j<90;j++)tick();
+            assert(guard("bubba").senses);
+            s.flashlight=true;
+            waitFor([&]{return !guard("bubba").senses;});
+            send("stealthgoal4trig");
+            assert(!script::has(5262));
+        }
+        // Follow dialogue branches using the same selection and Use events
+        // as the HUD. Only the initial conversation is activated directly.
+        auto dialogueFrame=[](bool use=false){mission::frame(.1f,0,false,false,false,use);};
+        auto awaitVoice=[&](unsigned voice){
+            for(int j=0;j<3000 && s.voice!=voice && s.choices.empty() && !s.failed;j++)dialogueFrame();
+            if(s.voice!=voice)fprintf(stderr,"expected %u, saw %u in %s\n",voice,s.voice,path.c_str());
+            assert(!s.failed && s.voice==voice);
+        };
+        auto choose=[&](unsigned index){
+            for(int j=0;j<1200 && s.choices.empty() && !s.failed;j++)dialogueFrame();
+            assert(s.choices.size()==2 && index<2 && !s.failed);
+            s.selection=index;dialogueFrame(true);
+            assert(s.choices.empty());
+        };
+        if(path.find("M07S03")!=std::string::npos){
+            script::receive("question1","on");
+            choose(0);awaitVoice(11653);awaitVoice(11654);
+            for(unsigned index:{1,1,0,1,1,0,1})choose(index);
+            awaitVoice(11817);
+            // Restart with the same initial conditions and take the other
+            // eight replies. Neither the score nor one-shot flags carry over.
+            f=fopen((path+".evt").c_str(),"rb");
+            assert(f && mission::begin(f,row.level+1,map,camera,script::Entry::Fresh));
+            fclose(f);
+            if(mission::inCinema())dialogueFrame(true);
+            script::receive("question1","on");
+            for(unsigned index:{1,0,0,1,0,0,1,0})choose(index);
+            awaitVoice(11826);
+        }
+        if(path.find("M10S03")!=std::string::npos){
+            script::receive("cinema4","on");
+            choose(0);awaitVoice(12564);awaitVoice(12565);
+            awaitVoice(12570);
+        }
+        if(path.find("M13S02")!=std::string::npos){
+            script::receive("insult1","on");
+            for(unsigned index:{0,1,0,0,1,1})choose(index);
+            awaitVoice(13092);
         }
         if(path.find("M02S01")!=std::string::npos){
             assert(!s.exit && !mission::inCinema());

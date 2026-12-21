@@ -158,7 +158,7 @@ static bool load_world() {
         auto& b=batches[i];
         b.alpha=lit && (nv>>31)?115:-1;b.door=(nv>>16)&32767;nv&=65535;
         if(b.door>128 && !(lit && !strcmp(levels[level],"T01S03") &&
-                           b.door>=0x4000 && b.door<0x4000+15)){ok=false;break;}
+                           b.door>=0x4000 && b.door<0x4000+25)){ok=false;break;}
         b.verts=(Vertex*)malloc(nv*stride);
         b.indices=(uint16_t*)malloc(ni*2);
         b.count=ni;
@@ -295,7 +295,7 @@ static void render_world(){
         bool item=b.door&0x4000;
         if(item){
             unsigned slot=b.door&0x3fff;
-            if(slot>=15 || (mission::s.collected&(1u<<slot)))continue;
+            if(slot>=25 || ((mission::s.collected|mission::s.hiddenProps)&(1u<<slot)))continue;
         }else if(b.door){
             if(b.door>map.doors.size())continue;
             auto& d=map.doors[b.door-1];

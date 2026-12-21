@@ -9,7 +9,11 @@ import struct
 def models(data,level=None):
     for o in objects(data):
         tag=o['class']
-        if tag not in ('HingedDoor','RotatingDoor','Door','Water','Terrain'):continue
+        if level=='T01S03' and tag=='Switch':
+            # Render the original button and explosive housings. Their own
+            # collision would mask the activation point behind the front face.
+            o=dict(o,Solid=False)
+        elif tag not in ('HingedDoor','RotatingDoor','Door','Water','Terrain'):continue
         if tag not in ('Water','Terrain') and (not o.get('Visible') or o['Name']=='SkyBox'):continue
         with contextlib.redirect_stdout(io.StringIO()):
             try:

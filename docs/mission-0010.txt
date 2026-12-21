@@ -1,0 +1,37 @@
+00.10 — Addestramento e dialoghi della campagna GOTY
+
+Vita3K
+La build release usa il profilo di prova separato. Avvio T01S01, SELECT,
+T01S03, Croce, apertura automatica dell’ascensore, pausa. Solo comandi
+di menu. Nessuna modifica delle coordinate o della progressione.
+T01S03 ha caricato 264 gruppi grafici, 10 attori e la navigazione.
+Il log riporta gl=0. L'ingresso dal selettore conserva zero obiettivi.
+CoreAudio ha segnalato AudioQueueStart. Schermata locale in build/T01S03-0010.png.
+La verifica non misura FPS e non certifica stabilità o fedeltà visiva al PC.
+
+Test sul Mac con dati GOTY
+Le prove di tests/campaign.cpp isolano eventi e interazioni. Alcune
+inviano messaggi agli oggetti e altre inizializzano postazioni fisse.
+Non costituiscono un percorso di gioco continuo né una prova dei comandi
+fisici. In particolare i test di tiro calcolano la direzione verso la
+parte alta dei bersagli solo sul Mac. Il gioco non effettua questa mira.
+
+- Raccolta dell’ottavo documento e sblocco di TrainingDoor6.
+- Quattro cariche distinte per WeapDoor11. Trigger ripetuti sulla stessa
+  carica non anticipano il completamento.
+- Sequenza degli obiettivi 5268, 5269, 5270 e 5262. Prove isolate di
+  velocità, allarme, riarmo della prova e rilevamento della torcia.
+- Barretta con due funzioni. Uno e quattro utilizzi per i due lucchetti.
+  Manichino da 25 punti, danni da veleno di 10 più 5 al secondo per 3 s.
+  Moneta, indagine e ritorno della guardia. Rimozione del corpo con polvere.
+- Poligono con De Lisle. Dopo l'attivazione dello switch il test usa
+  traiettoria, collisioni e tiro per i quattro bersagli in sequenza.
+  L'evento endobj completa l'obiettivo 5262.
+- M07S03 con due serie opposte di otto risposte. Il contatore di partenza
+  vale 8 e la soglia è 13. Esiti attesi 11817 e 11826.
+- M10S03 con la sequenza vocale 12564, 12565, 12570.
+- M13S02 con sei scelte fino alla battuta 13092.
+
+Restano da verificare percorribilità, tempi e inquadrature, visibilità dei
+gadget, audio dal dispositivo e completamento continuo dei corsi e della
+campagna. Le classi di client e server sono ancora integrate solo in parte.

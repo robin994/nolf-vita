@@ -1,5 +1,6 @@
 #include "random.hpp"
 #include <cstdio>
+#include <climits>
 #include <cstdlib>
 #include <cstring>
 #include <strings.h>
@@ -51,6 +52,13 @@ static float GetRandom(float a,float b){return choices.range(a,b);}
 #include "commands.inc"
 #include "objectives.inc"
 namespace script {
+using HOBJECT=void*;
+using ILTCommon=Service;
+static int boundedSteps(const char* text){
+    long n=strtol(text,nullptr,10);
+    return n<1?1:n>4096?4096:int(n);
+}
+#include "counter.inc"
 static CCommandMgr mgr;
 static ObjectivesList active,completed;
 static ObjectivesList initialActive,initialCompleted;
