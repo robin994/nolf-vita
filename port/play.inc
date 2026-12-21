@@ -8,33 +8,49 @@
 namespace play {
 static campaign::Catalog catalog;
 static_assert(levelCount==campaign::Catalog::size);
-static Mesh cast[10];
-static SharedTexture look[10][2];
+static Mesh cast[14];
+static SharedTexture look[14][2];
 static bool available,active,explore;
 static GLuint atlas;
 static unsigned char widths[128];
 static SharedTexture scope;
 static bool assist,paused,scopeToggle;
 static mission::client::Controls controls;
-static std::vector<short> samples[2];
+static std::vector<short> samples[4];
+static std::atomic<int> voiceRequest{-1};
+static std::atomic<bool> quiet{false};
+static unsigned voiceSerial;
 static std::atomic<int> sound{-1};
 static std::atomic<bool> stop{false};
 static int thread=-1;
 static int mixer(SceSize,void*){
     int port=sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM,512,22050,SCE_AUDIO_OUT_MODE_MONO);
     if(port<0)return port;
+    FILE* voice=nullptr;
     int gun=-1;
     unsigned pos=0;
     while(!stop.load()){
         short pcm[512]={};
+        int line=voiceRequest.exchange(-1);
+        if(line>=0){
+            if(voice)fclose(voice);
+            voice=nullptr;
+            if(line){
+                char path[80];
+                snprintf(path,sizeof(path),"ux0:data/NOLF10001/voice/%d.pcm",line);
+                voice=fopen(path,"rb");
+            }
+        }
+        if(voice && !quiet && fread(pcm,2,512,voice)<512){fclose(voice);voice=nullptr;}
         int next=sound.exchange(-1);
         if(next>=0){gun=next;pos=0;}
         if(gun>=0)for(auto& x:pcm){
             if(pos>=samples[gun].size()){gun=-1;break;}
-            x=samples[gun][pos++];
+            x=std::clamp(int(x)+samples[gun][pos++],-32768,32767);
         }
         if(sceAudioOutOutput(port,pcm)<0)break;
     }
+    if(voice)fclose(voice);
     sceAudioOutReleasePort(port);
     return 0;
 }
@@ -42,13 +58,13 @@ struct Clip {
     std::vector<unsigned> times;
     std::vector<float> positions;
 };
-static Clip clips[10][3];
-static unsigned vertices[10];
+static Clip clips[14][3];
+static unsigned vertices[14];
 static bool load_poses(FILE* f){
     char magic[4];
-    if(!fread(magic,4,1,f)||memcmp(magic,"ABC3",4))return false;
+    if(!fread(magic,4,1,f)||memcmp(magic,"ABC4",4))return false;
     size_t budget=16*1024*1024;
-    for(int id=0;id<10;id++){
+    for(int id=0;id<14;id++){
         unsigned n;
         if(!fread(&n,4,1,f)||n!=vertices[id])return false;
         for(auto& clip:clips[id]){
@@ -91,7 +107,7 @@ static bool meshes(FILE* f){
         unsigned count=m.count[0]+m.count[1];
         if(fread(m.vertices,24,n,f)!=n||fread(m.indices,2,count,f)!=count)return false;
         for(unsigned j=0;j<count;j++)if(m.indices[j]>=n)return false;
-        for(int k=0;k<(slot>=8?1:2);++k){
+        for(int k=0;k<(slot>=12?1:2);++k){
             auto& skin=look[slot][k];
             unsigned bytes;
             if(!fread(&bytes,4,1,f))return false;
@@ -145,8 +161,11 @@ static void init(){
         else level=catalog.scenes[0].level;
     }
 #endif
-    for(int i=0;i<2;i++){
-        f=fopen(i?"ux0:data/NOLF10001/DRAGUNOV.pcm":"ux0:data/NOLF10001/P38.pcm","rb");
+    const char* guns[]={"P38","DRAGUNOV","S&W","DELISLE"};
+    for(int i=0;i<4;i++){
+        char path[80];
+        snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.pcm",guns[i]);
+        f=fopen(path,"rb");
         if(f){
             samples[i].resize(22050*5);
             samples[i].resize(fread(samples[i].data(),2,samples[i].size(),f));
@@ -165,6 +184,7 @@ static void close(){
     for(auto& pair:look)for(auto& t:pair)if(t.m_pRenderData)api.UnbindTexture(&t);
 }
 static void start(script::Entry entry=script::Entry::Fresh){
+    voiceRequest=0;voiceSerial=0;quiet=false;
     active=false;zoom=1;paused=scopeToggle=false;controls={};
     if(!available || explore || replay || (level>=4 && !catalog.ready) || !world || !hasCollision)return;
     char path[80];
@@ -258,6 +278,7 @@ static int choose(unsigned press){
     return -1;
 }
 static void drawCatalog(){
+    quiet=true;
     glDisable(GL_DEPTH_TEST);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     glMatrixMode(GL_PROJECTION);glLoadIdentity();glOrtho(0,960,544,0,-1,1);
     glMatrixMode(GL_MODELVIEW);glLoadIdentity();glBindTexture(GL_TEXTURE_2D,atlas);
@@ -277,7 +298,8 @@ static void drawCatalog(){
     }
     color(1,.83f,.3f,1);label(128,406,"Up/Down  Scene     Left/Right  Chapter");
     color(1,1,1,1);label(128,440,"X  Start     Triangle  Explore     Circle  Back");
-    flush();glDisable(GL_BLEND);glColor4f(1,1,1,1);
+    if(used)flush();
+    glDisable(GL_BLEND);glColor4f(1,1,1,1);
 }
 #endif
 static void marker(walk::Point pos,bool enemy){
@@ -293,7 +315,42 @@ static void marker(walk::Point pos,bool enemy){
     color(1,enemy?.16f:.83f,enemy?.10f:.2f,1);
     quad(u-6,v-3,12,5);quad(u-2,v,4,6);
 }
+static void caption(const std::string& text){
+    if(text.empty())return;
+    if(used)flush();
+    used=0;
+    std::string rows[5];
+    size_t i=0;
+    unsigned count=0;
+    while(count<5 && i<text.size()){
+        unsigned width=0;
+        size_t end=i,space=i;
+        while(end<text.size()){
+            unsigned c=(unsigned char)text[end];
+            width+=c<128 && widths[c]?unsigned(roundf(widths[c]*1.13f))+2:6;
+            if(width>836)break;
+            if(c==' ')space=end;
+            ++end;
+        }
+        if(end<text.size() && space>i)end=space;
+        rows[count++]=text.substr(i,end-i);
+        i=end;
+        while(i<text.size() && text[i]==' ')++i;
+    }
+    float y=460-count*23;
+    color(0,0,0,.78f);quad(46,y-6,868,count*23+10);
+    color(1,1,1,1);
+    for(unsigned j=0;j<count;j++){
+        label(62,y+23*j,rows[j].c_str());
+        flush();used=0;
+    }
+}
 static void draw(){
+    quiet=paused;
+    if(voiceSerial!=mission::s.voiceSerial){
+        voiceSerial=mission::s.voiceSerial;
+        voiceRequest=mission::s.voice;
+    }
     auto& s=mission::s;
     glEnableClientState(GL_VERTEX_ARRAY);glEnableClientState(GL_TEXTURE_COORD_ARRAY);glEnableClientState(GL_COLOR_ARRAY);
     mission::client::publish(s.actors);
@@ -304,7 +361,7 @@ static void draw(){
         glPushMatrix();glTranslatef(a.pos.x,a.pos.y,a.pos.z);
         glRotatef(a.yaw*57.29578f,0,1,0);drawMesh(a.model);
         if(a.hostile()){
-            int held=a.model==0?8:9;
+            int held=a.model==0?12:13;
             pose(held,motion,clock);drawMesh(held);
         }
         glPopMatrix();
@@ -315,18 +372,21 @@ static void draw(){
         glFrustumf(-.0132353f,.0132353f,-.008098f,.008098f,.01f,16);
         glMatrixMode(GL_MODELVIEW);glLoadIdentity();
         glScalef(1,1,-1);
-        glTranslatef(.4f,s.gun?-1.f:-.5f,s.gun?.7f:1.3f);
-        int weapon=4+s.gun;
+        glTranslatef(.4f,s.gun%2?-1.f:-.5f,s.gun%2?.7f:1.3f);
+        int weapon=s.gun<2?4+s.gun:6+s.gun;
         if(s.reload>0)pose(weapon,2,1.55f-s.reload);
         else if(s.sinceShot*1000<clips[weapon][1].times.back())pose(weapon,1,s.sinceShot);
         else pose(weapon,0,s.time);
-        drawMesh(4+s.gun);
+        drawMesh(weapon);
     }
     glDisableClientState(GL_VERTEX_ARRAY);glDisableClientState(GL_TEXTURE_COORD_ARRAY);glDisableClientState(GL_COLOR_ARRAY);
     glDisable(GL_DEPTH_TEST);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     glMatrixMode(GL_PROJECTION);glLoadIdentity();glOrtho(0,960,544,0,-1,1);
     glMatrixMode(GL_MODELVIEW);glLoadIdentity();glBindTexture(GL_TEXTURE_2D,atlas);
     used=0;
+    if(s.flashlight){
+        color(1,.95f,.65f,1);label(740,25,"Flashlight on");
+    }
     if(s.hurt>0){color(1,0,0,.24f);quad(0,0,960,544);}
     if(assist && s.marked){
         auto mark=s.mark;
@@ -380,6 +440,15 @@ static void draw(){
         color(0,0,0,1);label(405,497,hint);
         color(1,1,1,1);label(404,496,hint);
     }
+    caption(s.time<s.intelUntil && s.subtitle.empty()?s.intelText:s.subtitle);
+    if(!s.choices.empty()){
+        color(.02f,.03f,.05f,.94f);quad(224,90,512,66+30*s.choices.size());
+        color(1,.82f,.3f,1);label(260,105,"Up / Down     X  Select");
+        for(unsigned j=0;j<s.choices.size();j++){
+            if(j==s.selection){color(.55f,.2f,.04f,1);quad(240,139+j*30,480,28);}
+            color(1,1,1,1);label(260,142+j*30,s.choices[j].c_str());
+        }
+    }
     if(paused){
         color(.02f,.03f,.05f,.85f);quad(360,32,240,40);
         color(1,.83f,.3f,1);label(435,41,"PAUSED");
@@ -389,6 +458,7 @@ static void draw(){
         color(1,.83f,.3f,1);
         label(323,259,s.failed?"MISSION FAILED    X Retry":catalog.next(level)<0?"END OF CAMPAIGN":"X    NEXT SCENE");
     }
-    flush();glDisable(GL_BLEND);glColor4f(1,1,1,1);
+    if(used)flush();
+    glDisable(GL_BLEND);glColor4f(1,1,1,1);
 }
 }

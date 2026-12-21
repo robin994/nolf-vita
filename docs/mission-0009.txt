@@ -1,0 +1,39 @@
+00.09 — T01S03, The Assignment
+
+Prova Vita3K con build release, profilo separato e dati GOTY.
+Selezione diretta di T01S03. Nessun obiettivo importato da T01S02.
+Comandi di movimento da tastiera mappati al pad, Croce per saltare la
+sequenza iniziale, aprire le porte e parlare con Loyd. Nessuna modifica
+della posizione, nessun invio di eventi agli oggetti durante questa prova.
+Conferma a schermo di Basic Field Tactics, poi ingresso nell’aula Advanced
+Field Tactics e sottotitoli della lezione sulle munizioni e sull’armatura.
+Questa prova precede l’aggiunta dei documenti raccoglibili.
+Schermate locali in build/ (loyd-talk009, basic-complete009, advanced009).
+
+Verifiche indipendenti
+- ./test.sh con ASan e UBSan. Caricamento di 61 scene, 52 con navigazione.
+  La verifica delle scene non comprende un percorso giocato della campagna.
+  Le prove logiche dello script T01S03 inviano messaggi direttamente agli
+  oggetti per verificare obiettivi, scelta arma, tiro, bersagli e ArmorRemove0.
+- Il controllo dei dati verifica i 15 gruppi rimovibili di T01S03, le mesh
+  e le animazioni. EVT6 per le 57 scene generiche. EVT3 per M01.
+- Su una build intermedia, uscita SDL su file e confronto della voce
+  13715 con il campione PC convertito (correlazione 0,9904). CoreAudio
+  ha riportato un errore AudioQueueStart. Altoparlanti da verificare.
+- ./build.sh release, controllo ZIP, confronto eboot.bin e ATTRIBUTE2=12.
+  Nessuna profilazione. Nessuna verifica su hardware.
+
+Verifica successiva con documenti e comandi di inizio dialogo
+- In fase di sviluppo, crash Vulkan EXC_BAD_ACCESS al cambio scena e
+  SIGABRT durante l’avvio. Caricamento delle texture in gruppi di 24
+  nelle tre scene T01. Il lettore DAT3 accetta i gruppi 0x4000..0x400e
+  esclusivamente in T01S03. L'ultima sessione ha caricato T01S01 e due
+  volte T01S03 (255 gruppi, gl=0, 10 attori), l’ultima con gli EVT aggiornati.
+  Il risultato non esclude altri crash o problemi nei cambi di capitolo.
+- Test ASan/UBSan su Mac. ArmorRemove0 nasconde il modello e Pickup1Conv
+  sblocca TrainingDoor5. In una seconda istanza di test ferma al tavolo,
+  sette notifiche Pickup2Trig lasciano TrainingDoor6 chiusa. La raccolta
+  della lettera con Use produce l’ottava notifica, la voce 13699 e lo
+  sblocco di TrainingDoor6. Le otto raccolte manuali restano da verificare.
+- La sequenza di addestramento non è stata completata. Nessuna prova
+  continua dall’avvio della campagna fino al finale.

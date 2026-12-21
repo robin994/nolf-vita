@@ -48,7 +48,7 @@ struct Leaf {
     bool blocks(Point p,float radius=12)const{
         return data.solid && p.y+40>data.box.lo.y+offset.y && p.y-43<data.box.hi.y+offset.y && range(p)<radius;
     }
-    bool intersects(Point a,Point b)const{
+    bool intersects(Point a,Point b,float* hit=nullptr)const{
         if(!data.solid)return false;
         a=local(a);b=local(b);
         float enter=0,leave=1;
@@ -59,7 +59,9 @@ struct Leaf {
             return enter<=leave;
         };
         auto box=data.box;
-        return slab(a.x,b.x,box.lo.x,box.hi.x) && slab(a.y,b.y,box.lo.y,box.hi.y) && slab(a.z,b.z,box.lo.z,box.hi.z);
+        bool inside=slab(a.x,b.x,box.lo.x,box.hi.x) && slab(a.y,b.y,box.lo.y,box.hi.y) && slab(a.z,b.z,box.lo.z,box.hi.z);
+        if(inside && hit)*hit=enter;
+        return inside;
     }
     void request(bool opening,Point player){
         if(opening && data.locked)return;

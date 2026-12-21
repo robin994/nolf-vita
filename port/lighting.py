@@ -76,7 +76,7 @@ def atlas(maps):
     return w,h,pixels,coords
 
 
-def scenery(idx,data,batches,width,height):
+def scenery(idx,data,batches,width,height,level):
     import contextlib
     import io
     import math
@@ -85,8 +85,22 @@ def scenery(idx,data,batches,width,height):
     count=0
     def path(name):
         return name.strip().upper().replace('\\','/').lstrip('/')
+    intel={}
+    if level=='T01S03':
+        import re
+        attrs=rez.read(idx['ATTRIBUTES/INTELITEMS.TXT']).decode('latin1')
+        for section in re.split(r'\[Intel\d+\]',attrs)[1:]:
+            prop=dict(re.findall(r'(?m)^\s*(Name|Filename|Skin)\s*=\s*"([^"]+)"',section))
+            if 'Name' in prop:intel[prop['Name']]=prop
     for o in objects(data):
-        if o['class'] not in ('Prop','PropType') or not o.get('Visible'):continue
+        group=0
+        if intel and o['class']=='Intelligence':
+            slot=int(o['Name'][12:])
+            assert 0<=slot<14 and not o['PhotoOnly']
+            group=0x4000+slot
+            o=dict(o,**intel[o['Type']])
+        elif intel and o['Name']=='Armor0':group=0x4000+14
+        elif o['class'] not in ('Prop','PropType') or not o.get('Visible'):continue
         name=path(o['Filename'])
         skins=[path(k) for k in o['Skin'].split(';')]
         if name not in idx or not all(k in idx for k in skins):continue
@@ -110,7 +124,7 @@ def scenery(idx,data,batches,width,height):
             vertices.append(struct.pack('<3f4B4f',*pos,*rgb,alpha,u,v,.5/width,.5/height))
         for j,size in enumerate((a,b)):
             if not size:continue
-            key=(False,skins[min(j,len(skins)-1)])
+            key=(group,skins[min(j,len(skins)-1)])
             _,_,out,indices=batches.setdefault(key,(0,0,[],[]))
             base=len(out)
             out.extend(vertices)
@@ -184,12 +198,12 @@ def convert(idx,level,out):
     batch(faces,xyz,False,main_world=True)
     import dynamics
     door=0
-    for o,polys,points in dynamics.models(data):
+    for o,polys,points in dynamics.models(data,level):
         if o['class']=='Water':continue
         dynamic=dynamics.moving(o)
         if dynamic:door+=1
         batch(polys,points,False,door if dynamic else 0)
-    scenery(idx,data,batches,width,height)
+    scenery(idx,data,batches,width,height,level)
     print(level,len(maps),'maps',len(batches),'materials',sky_count,'sky faces')
     with (out/(level+'.lit')).open('wb') as f:
         f.write(b'DAT3'+(out/(level+'.bin')).read_bytes()[4:20])

@@ -6,7 +6,7 @@ import contextlib
 import struct
 
 
-def models(data):
+def models(data,level=None):
     for o in objects(data):
         tag=o['class']
         if tag not in ('HingedDoor','RotatingDoor','Door','Water','Terrain'):continue
@@ -16,11 +16,13 @@ def models(data):
                 faces,points=bsp(data,o['Name'].encode('latin1'))
             except KeyError:
                 continue
+        if level=='T01S03' and o.get('IsKeyframed') and o.get('DamageTriggerMessage'):
+            o['RangeTarget']=True
         yield o,faces,points
 
 
 def moving(o):
-    return o['class'] in ('HingedDoor','RotatingDoor') or (o['class']=='Door' and o['MoveDist']>0)
+    return o.get('RangeTarget',False) or o['class'] in ('HingedDoor','RotatingDoor') or (o['class']=='Door' and o['MoveDist']>0)
 
 
 def bounds(points):
@@ -32,7 +34,7 @@ def append_collision(data,path):
     water=[]
     extra=[]
     blockers=[]
-    for o,faces,points in models(data):
+    for o,faces,points in models(data,path.stem):
         if o['class']=='Water':
             water.append(struct.pack('<6f',*bounds(points)))
         elif moving(o):

@@ -102,6 +102,79 @@ int main(){
         printf("%s active=%d ground=%d nav=%d actors=%zu goal=%d exit=%d fail=%d\n",levels[row.level],active,s.grounded,nav,s.actors.size(),s.goal,s.exit,s.failed);
         fflush(stdout);
         errors+=!active || s.failed || (s.exit && path.find("T01S01")==std::string::npos);
+        if(training){
+            unsigned observers=0;
+            for(auto& actor:s.actors)observers+=(actor.reactions&120)!=0;
+            assert(observers==4);
+            bool loyd=false;
+            for(auto& actor:s.actors)if(actor.name=="loyd" && actor.model==10)loyd=true;
+            assert(loyd);
+            // Exercise the real DAT hooks independently of the pad playthrough.
+            script::receive("stealth1completeconv","on");
+            auto tick=[](){mission::frame(1.f/60,0,false,false,false,false);};
+            tick();tick();
+            assert(s.voice==13436 && !s.subtitle.empty() && !script::has(5269));
+            for(int i=0;i<1800 && s.voice==13436;i++)tick();
+            assert(s.voice==13699 && script::has(5269));
+            script::receive("stealth2completeconv","on");
+            tick();tick();
+            assert(!script::has(5270));
+            for(int i=0;i<1800 && !script::has(5270);i++)tick();
+            assert(script::has(5270) && !s.failed && !s.exit);
+            script::receive("weaponchoice","on");tick();tick();
+            assert(s.choices.size()==4 && s.subtitle.find("weapon")!=std::string::npos);
+            s.selection=2;
+            mission::frame(.01f,0,false,false,false,true);
+            tick();
+            assert(s.choices.empty() && s.voice==10117);
+            for(int j=0;j<135;j++)tick();
+            script::receive("delislegunequip","trigger");tick();
+            assert(s.gun==3 && s.capacity[3]==10);
+            assert(mission::frame(.01f,0,true,false,false,false)==3 && s.ammo[3]==9);
+            script::receive("player","acquireweapon revolver");tick();
+            assert(s.gun==2 && s.capacity[2]==5);
+            script::receive("targakf","on");
+            for(int j=0;j<60;j++)tick();
+            auto findTarget=[&]()->walk::Leaf*{
+                for(auto& d:map.doors)if(!strcmp(d.data.name,"targeta"))return &d;
+                return nullptr;
+            };
+            auto target=findTarget();
+            assert(target && fabsf(target->offset.x-70)<.1f && fabsf(target->offset.z+24)<.1f);
+            float contact=0;
+            assert(target->intersects({2910,-120,-1300},{2910,-120,-1200},&contact));
+            assert(contact>.5f && contact<.55f);
+            script::receive("targakf","off");tick();
+            assert(!target->offset.x && !target->offset.z);
+            auto doorLocked=[&](const char* name){
+                for(auto& d:map.doors)if(!strcmp(d.data.name,name))return bool(d.data.locked);
+                assert(false);return false;
+            };
+            assert(!s.collected && doorLocked("trainingdoor5"));
+            script::receive("armorremove0","trigger");tick();tick();
+            assert(s.collected==(1u<<14));
+            for(int j=0;j<180 && doorLocked("trainingdoor5");j++)tick();
+            assert(!doorLocked("trainingdoor5"));
+            // Separate stationary host fixture for the letter, without a route test.
+            float desk[]={1352,-64,416,-1.57079633f};
+            f=fopen((path+".evt").c_str(),"rb");
+            assert(f && mission::begin(f,row.level+1,map,desk,script::Entry::Fresh));
+            fclose(f);
+            assert(!s.collected);
+            for(int i=0;i<2;i++){
+                tick();
+                if(mission::inCinema())mission::frame(.01f,0,false,false,false,true);
+            }
+            tick();
+            for(int j=0;j<7;j++){script::receive("pickup2trig","trigger");tick();}
+            assert(doorLocked("trainingdoor6"));
+            assert(!strcmp(s.hint,"X  Collect intelligence"));
+            mission::frame(.01f,0,false,false,false,true);
+            assert(s.collected==1 && s.intelText.find("letter")!=std::string::npos);
+            tick();tick();
+            assert(s.voice==13699 && !doorLocked("trainingdoor6"));
+            assert(s.collected==1);
+        }
         if(path.find("M02S01")!=std::string::npos){
             assert(!s.exit && !mission::inCinema());
             assert(script::has(5030) && script::has(5028));

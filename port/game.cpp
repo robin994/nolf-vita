@@ -4,7 +4,9 @@
 #include "navigation.hpp"
 #include "weapon.hpp"
 #include <deque>
+#include <climits>
 #include <cstring>
+#include <cstdlib>
 #include <cctype>
 #include <utility>
 namespace {
@@ -17,9 +19,36 @@ struct Header {
     unsigned required,count;
 };
 static_assert(sizeof(Header)==112);
+struct Line {
+    unsigned id;
+    float delay,duration;
+    string text,start;
+    std::vector<std::pair<string,string>> choices;
+};
+bool readText(FILE* f,string& value){
+    unsigned short len;
+    if(!fread(&len,2,1,f)||len>2048)return false;
+    value.resize(len);
+    return fread(value.data(),1,len,f)==len;
+}
+struct TrackKey {Point delta;float duration;string command;};
 struct Object {
+
     Header h;
     std::vector<string> cmds;
+    std::vector<Line> lines;
+    std::vector<TrackKey> keys;
+    walk::Leaf* targetModel=nullptr;
+    unsigned segment=0;
+    float elapsed=0;
+    bool running=false,hit=false;
+    string done;
+    string activation[2];
+    bool activated=false;
+    unsigned char preserve=0;
+    unsigned cursor=0;
+    float remaining=0;
+    bool speaking=false;
     unsigned hits=0;
     TriggerCounter trigger;
     Point dims{};
@@ -31,7 +60,7 @@ std::deque<std::pair<string,string>> queue;
 float *cam;
 walk::Collision *world;
 string target;
-Gun guns[2];
+Gun guns[4];
 string lower(string v){
     for(char& c:v)c=char(tolower((unsigned char)c));
     return v;
@@ -96,17 +125,79 @@ void route(Actor& a,string list){
 enum CinemaFlags : unsigned { StartOn=8, CanSkip=16, OneTimeOnly=32, CreateCamera=64 };
 void cinemaMessage(Object& o,const string& msg){
     if(o.removed)return;
-    if(msg=="on"){o.playing=true;return;}
+    if(msg=="on"){
+        if(!o.playing){
+            o.playing=true;o.cursor=0;o.speaking=false;
+            o.remaining=o.lines.empty()?0:o.lines[0].delay;
+        }
+        return;
+    }
     if(!o.playing || (msg!="off" && !(msg=="skip" && (o.flags&CanSkip))))return;
+    if(o.speaking && o.cursor<o.lines.size() && s.voice==o.lines[o.cursor].id){
+        s.voice=0;s.subtitle.clear();++s.voiceSerial;
+    }
+    if(o.speaking && !o.lines[o.cursor].choices.empty())s.choices.clear();
     o.playing=false;
     o.removed=o.flags&OneTimeOnly;
     for(auto& cmd:o.cmds)script::run(cmd.c_str());
 }
+void dialogueTick(float dt){
+    for(auto& o:objects){
+        if(!o.playing || o.lines.empty())continue;
+        if(o.speaking && !o.lines[o.cursor].choices.empty())continue;
+        if((o.remaining-=dt)>0)continue;
+        if(o.speaking){
+            if(s.voice==o.lines[o.cursor].id){s.voice=0;s.subtitle.clear();++s.voiceSerial;}
+            o.speaking=false;
+            if(++o.cursor==o.lines.size()){
+                if(!o.done.empty())script::run(o.done.c_str());
+                cinemaMessage(o,"off");
+                continue;
+            }
+            o.remaining+=o.lines[o.cursor].delay;
+            if(o.remaining>0)continue;
+        }
+        auto& line=o.lines[o.cursor];
+        if(!line.start.empty())script::run(line.start.c_str());
+        o.speaking=true;o.remaining+=line.duration;
+        s.voice=line.id;s.subtitle=line.text;++s.voiceSerial;
+        if(!line.choices.empty()){
+            s.selection=0;s.choices.clear();
+            for(auto& c:line.choices)s.choices.push_back(c.first);
+            return;
+        }
+    }
+}
 Object* currentCinema(){
-    for(auto& o:objects)if(o.playing && (o.flags&CanSkip) && !o.cmds.empty())return &o;
+    for(auto& o:objects)if(o.playing && (o.flags&CanSkip) && (!o.cmds.empty() || !o.lines.empty()) && ((o.flags&CreateCamera) || o.lines.empty() || (o.flags&StartOn)))return &o;
     return nullptr;
 }
+void updateTargets(float dt){
+    for(auto& o:objects)if(o.running && o.targetModel){
+        auto& next=o.keys[o.segment+1];
+        auto a=o.keys[o.segment].delta,b=next.delta;
+        o.elapsed+=dt;
+        float t=std::min(1.f,o.elapsed/next.duration);
+        o.targetModel->offset={a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,a.z+(b.z-a.z)*t};
+        if(t>=1){
+            o.elapsed-=next.duration;
+            if(!next.command.empty())script::run(next.command.c_str());
+            if(++o.segment+1==o.keys.size())o.segment=0;
+        }
+    }
+}
+void talk(Object& o){
+    auto& command=o.activation[o.activated];
+    if(command.empty())return;
+    script::run(command.c_str());
+    if(!o.preserve)command.clear();
+    o.activated=!o.activated;
+}
 void dispatch(const string& n,const string& m){
+    if(s.scene>4 && m=="activate" && actor(n)){
+        if(auto obj=findObj(n))talk(*obj);
+        return;
+    }
     bool close=false;
     if(s.scene>4 && m=="trigger"){
         for(auto& o:objects)if((o.flags&2) && n==o.h.name && !strcmp(o.h.type,"DoorClosed")){
@@ -115,9 +206,24 @@ void dispatch(const string& n,const string& m){
     }
     world->message(n.c_str(),close?"triggerclose":m.c_str(),{cam[0],cam[1],cam[2]});
     if(s.scene>4 && (m=="on" || m=="off" || m=="skip")){
-        for(auto& o:objects)if(n==o.h.name && !strcmp(o.h.type,"CinematicTrigger"))cinemaMessage(o,m);
+        for(auto& o:objects)if(n==o.h.name){
+            if(!strcmp(o.h.type,"CinematicTrigger"))cinemaMessage(o,m);
+            if(o.targetModel && (m=="on" || m=="off")){
+                o.running=m=="on";o.segment=0;o.elapsed=0;o.hit=false;
+                o.targetModel->offset={};
+            }
+        }
     }
+    if(s.scene==52 && n=="armor0" && m=="destroy")s.collected|=1u<<14;
     if(n=="player"){
+        if(s.scene>4 && (starts(m,"acquireweapon ") || starts(m,"changeweapon "))){
+            auto name=m.substr(m.find(' ')+1);
+            int id=name=="p38"?0:name=="dragunov"?1:name=="revolver"?2:name=="delisle"?3:-1;
+            if(id>=0 && s.capacity[id]){
+                if(starts(m,"acquireweapon "))s.weapons|=1u<<id;
+                if(s.weapons&(1u<<id)){s.gun=id;s.reload=0;}
+            }
+        }
         if(m=="objective removeall")script::objective("removeall",0);
         char action[24]; int id;
         if(sscanf(m.c_str(),"objective %23s %d",action,&id)==2)script::objective(action,id);
@@ -170,6 +276,7 @@ void dispatch(const string& n,const string& m){
         if(dest!=string::npos)route(*a,m.substr(dest+5));
         if(starts(m,"goto pts="))route(*a,m.substr(9));
         if(starts(m,"target "))a->target=m.substr(7);
+        if(starts(m,"senses ")){a->senses=m!="senses 0" && m!="senses false";a->stimulation=0;}
         if(m=="remove")a->hp=0;
     }
 }
@@ -227,7 +334,33 @@ void interact(bool use){
         float best=96;
         for(auto& o:objects){
             Point p=o.h.pos;
-            if(!strcmp(o.h.type,"Switch")){
+            if(o.removed || (o.flags&4))continue;
+            if(!strcmp(o.h.type,"WeaponItem") && !o.cmds.empty() &&
+               hypotf(p.x-cam[0],p.z-cam[2])<40 && fabsf(p.y-cam[1])<62 && world->visible(eye(),p)){
+                const auto& item=o.cmds[0];
+                int id=starts(item,"revolver")?2:starts(item,"delisle")?3:-1;
+                if(id>=0){s.weapons|=1u<<id;s.gun=id;s.reload=0;}
+                else if(item=="barrette,barrettelockpick")s.lockpick=true;
+                else if(item=="coin")s.coin=true;
+                else if(item=="decay powder")s.powder=true;
+                else continue;
+                o.removed=true;
+                for(size_t j=1;j<o.cmds.size();++j)script::run(o.cmds[j].c_str());
+            }
+            if(s.scene==52 && !strcmp(o.h.type,"Intelligence") && !o.cmds.empty()){
+                float d=distance(eye(),p);
+                float forward=(p.x-cam[0])*sinf(cam[3])+(p.z-cam[2])*cosf(cam[3]);
+                if(d<best && forward>0 && world->visible(eye(),p)){best=d;closest=&o;}
+            }
+            if(!o.activation[o.activated].empty()){
+                if(auto a=actor(o.h.name)){
+                    Point face=a->pos;face.y+=24;
+                    float d=distance(eye(),face);
+                    float forward=(face.x-cam[0])*sinf(cam[3])+(face.z-cam[2])*cosf(cam[3]);
+                    if(d<best && forward>d*.55f && world->visible(eye(),face)){closest=&o;best=d;}
+                }
+            }
+            if(!strcmp(o.h.type,"Switch") || (s.scene==52 && !strcmp(o.h.type,"Lock"))){
                 float d=distance(eye(),p);
                 if(d<best && world->visible(eye(),p)){best=d;closest=&o;}
             }
@@ -239,7 +372,26 @@ void interact(bool use){
         }
         if(closest){
             s.hint=closest->flags&1?"Locked":"X  Use";
-            if(use)fireObject(*closest);
+            if(!strcmp(closest->h.type,"Intelligence")){
+                s.hint="X  Collect intelligence";
+                if(use){
+                    closest->removed=true;
+                    s.collected|=1u<<std::atoi(closest->h.name+12);
+                    s.intelText=closest->cmds.front();
+                    s.intelUntil=s.time+4;
+                    for(size_t j=1;j<closest->cmds.size();++j)script::run(closest->cmds[j].c_str());
+                }
+            }else if(!closest->activation[closest->activated].empty()){
+                s.hint="X  Talk";
+                if(use)talk(*closest);
+            }else if(!strcmp(closest->h.type,"Lock")){
+                s.hint=s.lockpick?"X  Pick lock":"Lockpick required";
+                if(use && s.lockpick && s.pickCooldown<=0){
+                    s.pickCooldown=.8f;
+                    fireObject(*closest);
+                    if(closest->hits>=closest->h.required)closest->removed=true;
+                }
+            }else if(use)fireObject(*closest);
         }
         drain();
         return;
@@ -304,6 +456,20 @@ void shoot(float pitch){
             if(t<=0 || t>=best || x*x+h*h+z*z-t*t>18*18)continue;
             if(world->visible(p,q)){candidate=&a;best=t;}
         }
+    }
+    Object* targetHit=nullptr;
+    if(s.scene==52)for(auto& o:objects)if(o.running && !o.hit && o.targetModel){
+        Point end{p.x+best*dir.x,p.y+best*dir.y,p.z+best*dir.z};
+        float fraction;
+        if(!o.targetModel->intersects(p,end,&fraction))continue;
+        float stop=std::max(0.f,fraction*best-.5f);
+        if(!world->visible(p,{p.x+stop*dir.x,p.y+stop*dir.y,p.z+stop*dir.z}))continue;
+        best=fraction*best;targetHit=&o;
+    }
+    if(targetHit){
+        targetHit->hit=true;
+        fireObject(*targetHit);
+        return;
     }
     auto hit=client::resolve(s.actors,candidate);
     if(!hit)return;
@@ -402,7 +568,54 @@ struct CAISense {
 #undef LTTRUE
 #undef _ASSERT
 
+enum Reaction : unsigned { Sight=8, Footstep=16, Flashlight=32, Impact=64, Investigate=128, Disabled=256 };
+using LTVector=Point;
+using LTFLOAT=float;
+using uint32=unsigned;
+struct CAINode {
+    Object* obj;
+    bool IsLocked()const{return obj->flags&1;}
+    bool HasTrainingFailureCmd()const{return !obj->cmds.empty();}
+    Point GetPos()const{return obj->h.pos;}
+};
+struct CAINodeMgr {
+    std::vector<CAINode*> m_apNode;
+    unsigned m_cNodes=0;
+    CAINode* FindNearestTrainingFailure(const LTVector&);
+};
+#define LTNULL nullptr
+#define VEC_DISTSQR(a,b) ((a.x-b.x)*(a.x-b.x)+(a.y-b.y)*(a.y-b.y)+(a.z-b.z)*(a.z-b.z))
+#include "training.inc"
+#undef VEC_DISTSQR
+#undef LTNULL
+void trainingFailure(Actor& a){
+    std::vector<CAINode> nodes;
+    for(auto& o:objects)if(!strcmp(o.h.type,"AINode") && !o.cmds.empty())nodes.push_back({&o});
+    CAINodeMgr manager;
+    for(auto& node:nodes)manager.m_apNode.push_back(&node);
+    manager.m_cNodes=nodes.size();
+    if(auto node=manager.FindNearestTrainingFailure(a.pos)){
+        script::run(node->obj->cmds[0].c_str());
+        a.senses=false;
+    }
+}
+void tossCoin(float pitch){
+    Point start=eye(),landing=start;
+    for(float t=.025f;t<1.6f;t+=.025f){
+        float reach=390*cosf(pitch)*t;
+        Point q{start.x+reach*sinf(cam[3]),start.y+(110+390*sinf(pitch))*t-430*t*t,start.z+reach*cosf(cam[3])};
+        if(!world->visible(landing,q))break;
+        landing=q;
+    }
+    for(auto& a:s.actors)if(a.hp && a.senses && (a.reactions&Investigate) && distance(a.pos,landing)<256){
+        float y=a.pos.y;
+        if(world->stand(landing.x,landing.z,y) && world->visible(a.pos,{landing.x,y,landing.z})){
+            a.goal={landing.x,y,landing.z};a.investigate=4;
+        }
+    }
+}
 void think(Actor& a,float dt){
+    if(a.investigate>0 && (a.investigate-=dt)<=0)a.goal=a.home;
     Follow path{a,dt};
     if(a.assassin){
         Shot shot{a,nullptr,dt};
@@ -411,6 +624,21 @@ void think(Actor& a,float dt){
         return;
     }
     if(path.IsSet()){path.Update();return;}
+    if(a.reactions){
+        if(!a.senses)return;
+        auto p=eye();auto head=a.pos;head.y+=25;
+        float range=distance(p,head);
+        float forward=(p.x-head.x)*sinf(a.yaw)+(p.z-head.z)*cosf(a.yaw);
+        CAISense sense(a.stimulation);
+        bool heard=(a.reactions&Footstep) && s.movement>150 && range<240;
+        bool lit=(a.reactions&Flashlight) && s.flashlight && range<512;
+        bool seen=(a.reactions&Sight) && range<900 && forward>range*.5f;
+        if(heard || ((lit || seen) && world->visible(head,p))){
+            sense.IncreaseStimulation(dt,1);
+            if(sense.IsAlert())trainingFailure(a);
+        }else sense.DecreaseStimulation(dt,1);
+        return;
+    }
     if(!a.hostile())return;
     Point p=eye();
     Point muzzle=a.pos;muzzle.y+=23;
@@ -483,7 +711,10 @@ void receive(const char* n,const char* m){if(queue.size()<512)queue.emplace_back
 }
 namespace mission {
 Session s;
-bool inCinema(){return s.scene>4 && currentCinema();}
+void throwCoin(float pitch){
+    if(s.coin && s.pickCooldown<=0){tossCoin(pitch);s.pickCooldown=.8f;}
+}
+bool inCinema(){return s.scene>4 && (!s.choices.empty() || currentCinema());}
 Point eye(){return {cam[0],cam[1]+25,cam[2]};}
 float distance(Point a,Point b){
     float x=a.x-b.x,y=a.y-b.y,z=a.z-b.z;
@@ -494,8 +725,8 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
     client::reset();
     s={};s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f)||(memcmp(magic,"EVT2",4) && memcmp(magic,"EVT3",4) && memcmp(magic,"EVT4",4) && memcmp(magic,"EVT5",4))||!fread(guns,sizeof(guns),1,f))return false;
-    for(int i=0;i<2;++i){
+    if(!fread(magic,4,1,f)||(memcmp(magic,"EVT2",4) && memcmp(magic,"EVT3",4) && memcmp(magic,"EVT4",4) && memcmp(magic,"EVT5",4) && memcmp(magic,"EVT6",4))||fread(guns,sizeof(Gun),magic[3]=='6'?4:2,f)!=(magic[3]=='6'?4u:2u))return false;
+    for(int i=0;i<(magic[3]=='6'?4:2);++i){
         auto& g=guns[i];
         if(g.nMinPerturb<0 || g.nMinPerturb>g.nMaxPerturb || g.nMaxPerturb>1000 ||
            g.clip<1 || g.clip>100 || g.range<1 || g.delay<=0 || !(g.decay>0 && g.decay<5) ||
@@ -507,19 +738,49 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
     Header h;
     while(size_t bytes=fread(&h,1,sizeof(h),f)){
         if(bytes!=sizeof(h) || h.name[47] || h.type[39] || h.count>64 || objects.size()>=4096)return false;
+        if(scene==52 && !strcmp(h.type,"Intelligence")){
+            bool valid=false;
+            for(int j=0;j<14;j++)if("intelligence"+std::to_string(j)==h.name)valid=true;
+            if(!valid)return false;
+        }
         Object o{h,{}};
         if(magic[3]>='3' && !fread(&o.trigger.m_nNumActivations,4,1,f))return false;
         if(magic[3]>='4'){
-            if(!fread(&o.dims,12,1,f) || !fread(&o.flags,4,1,f) || o.flags>((magic[3]=='5' && !strcmp(h.type,"CinematicTrigger"))?127u:7u))return false;
+            if(!fread(&o.dims,12,1,f) || !fread(&o.flags,4,1,f) || o.flags>(scene==52 && magic[3]=='6' && starts(h.type,"AI_BAD_")?511u:!strcmp(h.type,"CinematicTrigger")?127u:7u))return false;
             for(float d:{o.dims.x,o.dims.y,o.dims.z})if(!(d>=0 && d<100000))return false;
         }
-        for(unsigned i=0;i<h.count;i++){
-            unsigned short len;
-            if(!fread(&len,2,1,f)||len>2048)return false;
-            string cmd(len,' ');
-            if(fread(cmd.data(),1,len,f)!=len)return false;
-            o.cmds.push_back(cmd);
+        if(magic[3]=='6' && starts(h.type,"AI_")){
+            if(!fread(&o.preserve,1,1,f) || o.preserve>1 || !readText(f,o.activation[0]) ||
+               !readText(f,o.activation[1]))return false;
         }
+        if(magic[3]=='6' && !strcmp(h.type,"CinematicTrigger")){
+            unsigned count;
+            if(!fread(&count,4,1,f) || count>20 || !readText(f,o.done))return false;
+            o.lines.resize(count);
+            for(auto& line:o.lines){
+                if(!fread(&line.id,4,1,f) || !fread(&line.delay,4,1,f) || !fread(&line.duration,4,1,f) ||
+                    !(line.delay>=0 && line.delay<=3600 && line.duration>0 && line.duration<=3600) ||
+                    !readText(f,line.text) || !readText(f,line.start))return false;
+                unsigned options;
+                if(!fread(&options,4,1,f) || options>8)return false;
+                line.choices.resize(options);
+                for(auto& item:line.choices)if(!readText(f,item.first)||!readText(f,item.second))return false;
+            }
+        }
+        if(magic[3]=='6' && !strcmp(h.type,"RangeTrack")){
+            char model[48];unsigned count;
+            if(!fread(model,48,1,f)||model[47]||!fread(&count,4,1,f)||count<2||count>128)return false;
+            for(auto& d:map.doors)if(!strcmp(d.data.name,model))o.targetModel=&d;
+            if(!o.targetModel)return false;
+            o.keys.resize(count);
+            for(unsigned k=0;k<count;k++){
+                auto& key=o.keys[k];
+                if(!fread(&key.delta,12,1,f) || !fread(&key.duration,4,1,f) ||
+                    (k && !(key.duration>0 && key.duration<3600)) || !readText(f,key.command))return false;
+            }
+        }
+        o.cmds.resize(h.count);
+        for(auto& cmd:o.cmds)if(!readText(f,cmd))return false;
         objects.push_back(std::move(o));
     }
     if(ferror(f))return false;
@@ -537,6 +798,20 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
                 for(auto& cmd:o.cmds)script::run(cmd.c_str());
             }
             string type=o.h.type;
+            if(scene==52 && type=="AI_NEUTRAL_MaleBystander" && !(o.flags&4)){
+                if(s.actors.size()>=128)return false;
+                add(o.h.name,o.h.pos,10);
+                s.actors.back().yaw=o.h.yaw;
+                continue;
+            }
+            if(scene==52 && starts(type,"AI_BAD_") && (o.flags&248) && !(o.flags&4)){
+                if(s.actors.size()>=128)return false;
+                add(o.h.name,o.h.pos,type=="AI_BAD_UNITYAgent"?11:10);
+                auto& guard=s.actors.back();
+                guard.yaw=o.h.yaw;guard.reactions=o.flags;
+                guard.senses=!(o.flags&Disabled);guard.home=guard.pos;
+                continue;
+            }
             if(type=="CinematicTrigger" && (o.flags&StartOn))cinemaMessage(o,"on");
             if(!(o.flags&4) && starts(type,"AI_BAD_") &&
                (type.find("Guard")!=string::npos || type.find("Agent")!=string::npos ||
@@ -554,6 +829,20 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
 int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
     if(s.failed || s.exit)return -1;
     if(s.scene>4){
+        s.pickCooldown-=dt;
+        if(!s.choices.empty()){
+            if(use)for(auto& o:objects)if(o.playing && o.speaking && s.selection<o.lines[o.cursor].choices.size()){
+                script::run(o.lines[o.cursor].choices[s.selection].second.c_str());
+                cinemaMessage(o,"off");
+                drain();
+                break;
+            }
+            return -1;
+        }
+        dialogueTick(dt);
+        if(!s.choices.empty())return -1;
+        drain();
+        if(s.exit || s.failed)return -1;
         if(auto movie=currentCinema()){
             s.hint="X  Skip sequence";
             if(use){
@@ -567,6 +856,7 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
     }
     s.time+=dt;s.sinceShot+=dt;s.cooldown-=dt;s.hurt-=dt;
     script::update(dt);drain();
+    if(s.scene==52){updateTargets(dt);drain();}
     if(s.failed || s.exit)return -1;
     s.recoil=std::max(0.f,s.recoil-s.decay*dt);
     int sound=-1;
@@ -574,7 +864,7 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
         int count=std::min(s.reserve[s.gun],guns[s.gun].clip-s.ammo[s.gun]);
         s.ammo[s.gun]+=count;s.reserve[s.gun]-=count;
     }
-    if(swap){s.sinceShot=10;s.gun^=1;s.reload=0;s.cooldown=.35f;}
+    if(swap){s.sinceShot=10;do{s.gun=(s.gun+1)%4;}while(!(s.weapons&(1u<<s.gun)));s.reload=0;s.cooldown=.35f;}
     if(reload && s.reserve[s.gun] && s.reload<=0 && s.ammo[s.gun]<guns[s.gun].clip)s.reload=1.55f;
     if(fire && s.cooldown<=0 && s.reload<=0 && s.ammo[s.gun]){
         --s.ammo[s.gun];s.cooldown=guns[s.gun].delay*.001f;

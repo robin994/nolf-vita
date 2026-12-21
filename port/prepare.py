@@ -118,3 +118,7 @@ driver = driver.replace('memset(pHolder, 0, sizeof(CLocalQueue));','')
 # stores pre-resolved commands. Audio and touch notification stay separate.
 trigger = method((game/'ObjectDLL/Trigger.cpp').read_text(encoding='latin1'),'LTBOOL Trigger::Activate(')
 (out/'activation.inc').write_text(trigger[trigger.index('if (++m_nCurrentActivation'):trigger.index('if (m_hstrActivationSound')])
+
+# Keep the PC node selection loop, using the local DAT object adapter.
+nodes=(game/'ObjectDLL/AINodeMgr.cpp').read_text(encoding='latin1')
+(out/'training.inc').write_text(method(nodes,'CAINode* CAINodeMgr::FindNearestTrainingFailure('))

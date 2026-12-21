@@ -14,11 +14,11 @@ def actors(index, out):
     import numpy as np
     base=Skeleton(rez.read(index['CHARS/MODELS/BASEMODEL.ABC']))
     names=['OVERCOATAGENT_ACTION','UNITYCOUNCIL_ACTION','MALEBYSTANDER_CASUAL',
-           'MOROCCANAGENT_ACTION','WALTHER','DRAGUNOV','FEMALEBYSTANDER_ACTION','MALEBYSTANDER_STYLE6']
+           'MOROCCANAGENT_ACTION','WALTHER','DRAGUNOV','FEMALEBYSTANDER_ACTION','MALEBYSTANDER_STYLE6','S&W','DELISLE','MALEBYSTANDER_STYLE4','UNITYAGENT_ACTION']
     with (out/'cast.bin').open('wb') as f, (out/'poses.bin').open('wb') as anim:
-        anim.write(b'ABC3')
+        anim.write(b'ABC4')
         for actor in names:
-            weapon=actor in ('WALTHER','DRAGUNOV')
+            weapon=actor in ('WALTHER','DRAGUNOV','S&W','DELISLE')
             if weapon:
                 path='GUNS/MODELS_PV/'+actor+'_PV.ABC'
                 skins=['GUNS/SKINS_PV/'+s+'_PV.DTX' for s in [actor,'CASUALHANDS']]
@@ -76,17 +76,17 @@ def actors(index, out):
                 anim.write(struct.pack('<I',len(times)))
                 anim.write(struct.pack('<%dI'%len(times),*times))
                 anim.write(frames[:,:3].transpose(0,2,1).astype('<f4').tobytes())
-    for weapon in ['P38','DRAGUNOV']:
+    for weapon in ['P38','DRAGUNOV','S&W','DELISLE']:
         with wave.open(io.BytesIO(rez.read(index['GUNS/SND/'+weapon+'/FIRE.WAV']))) as w:
             assert (w.getframerate(),w.getnchannels(),w.getsampwidth())==(22050,1,2)
             (out/(weapon+'.pcm')).write_bytes(w.readframes(w.getnframes()))
 
 
-def weapons(index):
+def weapons(index,generic=False):
     import re
     data=rez.read(index['ATTRIBUTES/WEAPONS.TXT']).decode('latin1')
     result=bytearray(b'EVT3')
-    for gun in ('P38','Dragunov'):
+    for gun in (('P38','Dragunov','Revolver','Delisle') if generic else ('P38','Dragunov')):
         block=next(b for b in data.split('[') if re.search(r'(?m)^Name\s*=\s*"'+gun+'"',b))
         values=dict(re.findall(r'(?m)^(\w+)\s*=\s*([0-9.]+)',block))
         result.extend(struct.pack('<5i2f',*(int(values[k]) for k in
@@ -95,24 +95,59 @@ def weapons(index):
     return result
 
 
+def write_target(f,track,placed):
+    name=track['ObjectName'].lower()
+    target=next(o for o in placed if o['Name'].lower()==name)
+    prefix=track['BaseKeyName'].lower()
+    keys=sorted((o for o in placed if o['class']=='Key' and o['Name'].lower().startswith(prefix)),
+                key=lambda o:int(o['Name'][len(prefix):]))
+    # The four range targets have only translations. The first key is the
+    # track origin, offset from the world model pivot.
+    if len(keys)<2 or any(any(k['Rotation']) for k in keys):raise ValueError(name)
+    damage=target['DamageTriggerMessage'].encode('latin1')
+    f.write(struct.pack('<48s40s4fIIi3fI',track['Name'].lower().encode(),b'RangeTrack',
+                        *track['Pos'],0,1,1,0,0,0,0,0))
+    f.write(struct.pack('<48sI',name.encode(),len(keys)))
+    for k in keys:
+        command=k.get('MessageName','').encode('latin1')
+        delta=[a-b for a,b in zip(k['Pos'],keys[0]['Pos'])]
+        f.write(struct.pack('<4fH',*delta,k.get('TimeStamp',0),len(command))+command)
+    f.write(struct.pack('<H',len(damage))+damage)
+
+
 def logic(index,out):
     from campaign import chapters
+    import dialogue
+    captions=dialogue.subtitles()
     for scene,level,_,_ in chapters(index):
         generic=scene>=4
         data=rez.read(index['WORLDS/'+level+'.DAT'])
         with (out/(level+'.evt')).open('wb') as f:
-            guns=weapons(index)
-            f.write(b'EVT5'+guns[4:] if generic else guns)
-            for o in objects(data):
+            guns=weapons(index,generic)
+            f.write(b'EVT6'+guns[4:] if generic else guns)
+            placed=list(objects(data))
+            for o in placed:
+                if level=='T01S03' and o['class']=='KeyFramer':
+                    write_target(f,o,placed)
                 tag=o['class']
                 if generic and o.get('ClosedCommand'):
                     cmd=o['ClosedCommand'].encode('latin1')
                     f.write(struct.pack('<48s40s4fIIi3fIH',o['Name'].lower().encode('latin1'),
                         b'DoorClosed',*o['Pos'],0,1,1,0,0,0,0,2*int(bool(o.get('TriggerClose'))),len(cmd))+cmd)
-                if not ((generic and tag in ('GameStartPoint','GadgetTarget','Intelligence','KeyPad','PickupItem')) or tag.startswith('AI_') or o.get('OpenedCommand') or tag in ('Trigger','Switch','CinematicTrigger','TeleportPoint','Spawner','AINode','ExitTrigger')):
+                if not ((generic and tag in ('GameStartPoint','GadgetTarget','Intelligence','KeyPad','PickupItem','WeaponItem','Lock')) or tag.startswith('AI_') or o.get('OpenedCommand') or tag in ('Trigger','Switch','CinematicTrigger','TeleportPoint','Spawner','AINode','ExitTrigger')):
                     continue
                 name=o['Name'].lower()
                 props=[]
+                if level=='T01S03' and tag=='Intelligence':
+                    props.append(captions.get(int(o['InfoId']),'').encode('latin1'))
+                    if o.get('PickedUpCommand'):props.append(o['PickedUpCommand'].encode('latin1'))
+                if generic and tag=='WeaponItem':
+                    props.append(o.get('WeaponType','').lower().encode('latin1'))
+                    if o.get('PickupTriggerMessage'):props.append(o['PickupTriggerMessage'].encode('latin1'))
+                if generic and tag=='Lock' and o.get('UnlockCommand'):
+                    props.append(o['UnlockCommand'].encode('latin1'))
+                if generic and tag=='AINode' and o.get('TrainingFailureCmd'):
+                    props.append(o['TrainingFailureCmd'].encode('latin1'))
                 if generic and tag=='GameStartPoint' and o.get('TriggerMessage'):
                     props.append(o['TriggerMessage'].encode('latin1'))
                 if tag.startswith("AI_") and o.get("DeathTriggerMessage"):
@@ -134,15 +169,27 @@ def logic(index,out):
                             v=f'msg {target} ({v})'
                     elif k not in ('CleanUpTriggerMsg','OnTriggerMessage','OpenedCommand','DefaultSpawn'):continue
                     props.append(v.encode('latin1'))
-                f.write(struct.pack('<48s40s4fII',name.encode('latin1'),tag.encode('latin1'),*o['Pos'],o['Rotation'][1],int(o.get('ActivationCount',1)),len(props)))
+                f.write(struct.pack('<48s40s4fII',name.encode('latin1'),tag.encode('latin1'),*o['Pos'],o['Rotation'][1],int(o.get('UnlockHitPts',1) if generic and tag=='Lock' else o.get('ActivationCount',1)),len(props)))
                 limit=int(o.get('NumberOfActivations',1)) if tag=='Trigger' else 0
                 f.write(struct.pack('<i',limit))
                 if generic:
                     bits=int(bool(o.get('Locked')))|2*int(bool(o.get('PlayerTriggerable')))|4*int(bool(o.get('Hidden')))
+                    if level=='T01S03' and tag.startswith('AI_BAD_'):
+                        for bit,key in enumerate(('ISE','IHEFootstep','ISEFlashlight','IHEWeaponImpact'),3):
+                            if o.get(key)=='Training failure':bits|=1<<bit
+                        if o.get('IHEDisturbance')=='Investigate and return':bits|=128
+                        if 'senses 0' in o.get('Initial','').lower() or 'senses false' in o.get('Initial','').lower():bits|=256
                     if tag=='CinematicTrigger':
                         for flag,key in enumerate(('StartOn','CanSkip','OneTimeOnly','CreateCamera'),3):
                             if o.get(key):bits|=1<<flag
                     f.write(struct.pack('<3fI',*o.get('Dims',(0,0,0)),bits))
+                    if tag.startswith('AI_'):
+                        f.write(struct.pack('<B',bool(o.get('PreserveActiveCmds'))))
+                        for key in ('ActivateOn','ActivateOff'):
+                            command=o.get(key,'').encode('latin1')
+                            f.write(struct.pack('<H',len(command))+command)
+                    if tag=='CinematicTrigger':
+                        dialogue.write(f,o,out,captions)
                 for v in props:
                     f.write(struct.pack('<H',len(v))+v)
         print(level,'event bytes',(out/(level+'.evt')).stat().st_size)

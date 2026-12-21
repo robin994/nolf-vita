@@ -214,11 +214,20 @@ extern "C" void draw_frame(unsigned buttons,int lx,int ly,int rx,int ry) {
         return;
 #endif
         auto& state=mission::s;
+        if(!state.choices.empty()){
+            unsigned size=state.choices.size();
+            if(press&SCE_CTRL_UP)state.selection=(state.selection+size-1)%size;
+            if(press&SCE_CTRL_DOWN)state.selection=(state.selection+1)%size;
+            press&=SCE_CTRL_CROSS;
+        }
         if((press&SCE_CTRL_DOWN) && !state.failed && !state.exit)play::paused=!play::paused;
         if(play::paused){render_world();play::draw();return;}
         if(press&SCE_CTRL_UP)play::scopeToggle=!play::scopeToggle;
-        if(press&SCE_CTRL_RIGHT)play::assist=!play::assist;
-        zoom=(play::scopeToggle || (buttons&SCE_CTRL_LTRIGGER))?(state.gun?4.f:1.6f):1.f;
+        if(press&SCE_CTRL_RIGHT){
+            if(state.scene==52 && (buttons&SCE_CTRL_LTRIGGER))state.flashlight=!state.flashlight;
+            else play::assist=!play::assist;
+        }
+        zoom=(play::scopeToggle || (buttons&SCE_CTRL_LTRIGGER))?(state.gun%2?4.f:1.6f):1.f;
         if(state.failed || state.exit)dt=0;
         state.spread=zoom>1 ? 0.f : std::min(1.f,.25f+fabsf(axis(lx))+fabsf(axis(ly)));
         float yaw=camera[3]+axis(rx)*dt*2.5f/zoom;
@@ -227,6 +236,10 @@ extern "C" void draw_frame(unsigned buttons,int lx,int ly,int rx,int ry) {
         auto action=play::controls.sample(axis(lx),axis(ly),yaw,pitch,map.body.swimming,
             buttons&SCE_CTRL_CIRCLE,buttons&SCE_CTRL_LEFT,buttons&SCE_CTRL_RTRIGGER,
             press&SCE_CTRL_SQUARE,press&SCE_CTRL_CROSS);
+        if(state.scene==52 && state.coin && (buttons&SCE_CTRL_LTRIGGER) && (press&SCE_CTRL_SQUARE)){
+            action.reload=0;
+            if(!state.failed && !state.exit && !mission::inCinema())mission::throwCoin(pitch);
+        }
         int shot=mission::simulate(map,camera,dt,action,press&SCE_CTRL_TRIANGLE);
         if(shot>=0)play::sound=shot;
         walking=state.grounded;

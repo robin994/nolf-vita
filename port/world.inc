@@ -1,5 +1,6 @@
 // Fixed geometry from the GOTY VisBSP, grouped by source texture.
 #include "walk.hpp"
+#include "game.hpp"
 #include "levels.inc"
 static unsigned level;
 static constexpr unsigned levelCount=sizeof(levels)/sizeof(levels[0]);
@@ -67,7 +68,7 @@ static unsigned skyCount;
 // Upload the next scene's lighting separately from the material draws.
 // The black loading frame samples one texel, so staging has finished
 // before the first full scene binds the atlas on texture unit 1.
-static void stage_atlas(){
+static void stage_atlas(unsigned first=0,unsigned count=0){
     static const Vertex quad[]={
         {{-1,-1,0},{0,0,0,255},{0,0}},
         {{ 3,-1,0},{0,0,0,255},{0,0}},
@@ -83,7 +84,11 @@ static void stage_atlas(){
     glVertexPointer(3,GL_FLOAT,sizeof(Vertex),quad->xyz);
     glColorPointer(4,GL_UNSIGNED_BYTE,sizeof(Vertex),quad->rgba);
     glTexCoordPointer(2,GL_FLOAT,sizeof(Vertex),quad->uv);
-    glDrawArrays(GL_TRIANGLES,0,3);
+    if(!count)glDrawArrays(GL_TRIANGLES,0,3);
+    for(unsigned i=first;i<first+count;i++){
+        rd_BindTexture(batches[i].material->m_Id);
+        glDrawArrays(GL_TRIANGLES,0,3);
+    }
     glDisableClientState(GL_VERTEX_ARRAY);
     glDisableClientState(GL_COLOR_ARRAY);
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
@@ -121,7 +126,11 @@ static bool load_world() {
     char path[80];
     snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.lit",levels[level]);
     static unsigned previous=0;
-    if(materialCount && (level>=4 || previous>=4) && previous!=level)release_materials();
+    // M01 and T01 fit the four atlas slots independently. Reusing the
+    // scene textures avoids recycling pages still sampled by the renderer.
+    bool shared=(level<4 && previous<4) ||
+                (!strncmp(levels[level],"T01",3) && !strncmp(levels[previous],"T01",3));
+    if(materialCount && !shared && previous!=level)release_materials();
     previous=level;
     FILE* f=fopen(path,"rb");
     bool lit=f!=nullptr;
@@ -145,9 +154,11 @@ static bool load_world() {
         unsigned nv,ni;
         if (fread(name,1,32,f)!=32 || (strncmp(name,"NOLF.REZ",32) && strncmp(name,"NOLF2.REZ",32) && strncmp(name,"inline",32)) ||
             fread(&r,8,1,f)!=1 || fread(&nv,4,1,f)!=1 || fread(&ni,4,1,f)!=1 ||
-            !(nv&65535u) || ((nv>>16)&32767)>128 || !ni || ni>196605 || ni%3) {ok=false;break;}
+            !(nv&65535u) || !ni || ni>196605 || ni%3) {ok=false;break;}
         auto& b=batches[i];
         b.alpha=lit && (nv>>31)?115:-1;b.door=(nv>>16)&32767;nv&=65535;
+        if(b.door>128 && !(lit && !strcmp(levels[level],"T01S03") &&
+                           b.door>=0x4000 && b.door<0x4000+15)){ok=false;break;}
         b.verts=(Vertex*)malloc(nv*stride);
         b.indices=(uint16_t*)malloc(ni*2);
         b.count=ni;
@@ -168,6 +179,11 @@ static bool load_world() {
             free(b.indices); b.indices=nullptr;
         }
         batchCount=i+1;
+    }
+    // Bound the number of new texture uploads in one GXM scene. The
+    // training range adds ten batches for the moving targets.
+    if(ok && lit && !strncmp(levels[level],"T01S0",5)){
+        for(unsigned i=0;i<batchCount;i+=24)stage_atlas(i,std::min(24u,batchCount-i));
     }
     if (rez) fclose(rez);
     if (rez2) fclose(rez2);
@@ -275,7 +291,12 @@ static void render_world(){
             }
         }
         const auto& b=batches[i];
-        if(b.door){
+        // DAT3 group bit 14 selects a removable training item.
+        bool item=b.door&0x4000;
+        if(item){
+            unsigned slot=b.door&0x3fff;
+            if(slot>=15 || (mission::s.collected&(1u<<slot)))continue;
+        }else if(b.door){
             if(b.door>map.doors.size())continue;
             auto& d=map.doors[b.door-1];
             auto p=d.data.pivot;
@@ -297,7 +318,7 @@ static void render_world(){
             glClientActiveTexture(GL_TEXTURE0);
         }
         glDrawElements(GL_TRIANGLES,b.count,GL_UNSIGNED_SHORT,nullptr);
-        if(b.door)glPopMatrix();
+        if(b.door && !item)glPopMatrix();
         if(b.alpha>=0)glDisable(GL_ALPHA_TEST);
     }
     glBindBuffer(GL_ARRAY_BUFFER,0);

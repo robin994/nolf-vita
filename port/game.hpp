@@ -13,6 +13,10 @@ struct Actor {
     bool assassin=false;
     std::vector<Point> path;
     std::string target;
+    unsigned reactions=0;
+    float investigate=0;
+    Point home{};
+    bool senses=true;
     Burst burst;
     float stimulation=0, visionCheck=0;
     bool seesPlayer=false;
@@ -26,10 +30,20 @@ struct Actor {
 struct Session {
     std::vector<Actor> actors;
     Point mark;
-    int scene,phase,kills,health,gun,ammo[2],capacity[2],reserve[2],goal,disarmed,rescues,searches,routes;
+    int scene,phase,kills,health,gun,ammo[4],capacity[4],reserve[4],goal,disarmed,rescues,searches,routes;
     float time,sinceShot,cooldown,reload,hurt,spread,recoil,decay;
     bool failed,exit,marked,grounded;
     const char* hint;
+    unsigned voice=0, voiceSerial=0, weapons=3;
+    std::string subtitle,intelText;
+    float intelUntil=0;
+    unsigned collected=0; // T01S03 intelligence 0..13 and armor prop 14
+    std::vector<std::string> choices;
+    unsigned selection=0;
+    bool lockpick=false,coin=false,powder=false;
+    float pickCooldown=0;
+    float movement=0;
+    bool flashlight=false;
 };
 extern Session s;
 bool attack(Actor&,Point,float,Point&);
@@ -38,4 +52,5 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use);
 float distance(Point,Point);
 Point eye();
 bool inCinema();
+void throwCoin(float pitch);
 }
