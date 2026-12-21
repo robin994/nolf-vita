@@ -72,13 +72,13 @@ def scene(path):
 
 def cast():
     with (root/'poses.bin').open('rb') as f,(root/'cast.bin').open('rb') as mesh:
-        assert f.read(4)==b'ABC5'
-        for i in range(17):
+        assert f.read(4)==b'ABC6'
+        for i in range(20):
             nv,a,b=fields(mesh,'3I')
             assert 0<nv<=4096 and 0<a+b<=8192
             mesh.seek(24*nv,1)
             assert max(fields(mesh,f'{a+b}H'))<nv
-            for _ in range(2 if i<15 else 1):
+            for _ in range(2 if i<18 else 1):
                 size,=fields(mesh,'I')
                 assert size>164 and fields(mesh,'Ii')==(0,-5)
                 mesh.seek(size-8,1)
@@ -91,11 +91,11 @@ def cast():
                 assert len(poses)==3*n*nv and np.isfinite(poses).all()
                 assert np.abs(poses).max()<256
         assert not f.read(1) and not mesh.read(1)
-        print('17 meshes, 51 clips verified')
+        print('20 meshes, 60 clips verified')
 
 
 if __name__=='__main__':
     paths=sorted(root.glob('???S??.lit'))
     assert len(paths)==61
-    assert sum(scene(path) for path in paths)==310
+    assert sum(scene(path) for path in paths)==395
     cast()

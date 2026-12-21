@@ -15,17 +15,17 @@ def actors(index, out):
     base=Skeleton(rez.read(index['CHARS/MODELS/BASEMODEL.ABC']))
     names=['OVERCOATAGENT_ACTION','UNITYCOUNCIL_ACTION','MALEBYSTANDER_CASUAL',
            'MOROCCANAGENT_ACTION','WALTHER','DRAGUNOV','FEMALEBYSTANDER_ACTION','MALEBYSTANDER_STYLE6','S&W','DELISLE','MALEBYSTANDER_STYLE4','UNITYAGENT_ACTION',
-           'BARRET','COIN','DECAY']
+           'BARRET','COIN','DECAY','LIGHTER','CODEDEC','CODEDEC2']
     with (out/'cast.bin').open('wb') as f, (out/'poses.bin').open('wb') as anim:
-        anim.write(b'ABC5')
+        anim.write(b'ABC6')
         for actor in names:
-            weapon=actor in ('WALTHER','DRAGUNOV','S&W','DELISLE','BARRET','COIN','DECAY')
+            weapon=actor in ('WALTHER','DRAGUNOV','S&W','DELISLE','BARRET','COIN','DECAY','LIGHTER','CODEDEC','CODEDEC2')
             if weapon:
                 path='GUNS/MODELS_PV/'+actor+'_PV.ABC'
-                skins=['GUNS/SKINS_PV/'+s+'_PV.DTX' for s in [actor,'ACTIONHANDS' if actor=='DECAY' else 'CASUALHANDS']]
+                skins=['GUNS/SKINS_PV/'+s+'_PV.DTX' for s in ['CODEDEC' if actor=='CODEDEC2' else actor,'ACTIONHANDS' if actor=='DECAY' else 'CASUALHANDS']]
                 clips=['idle_0','fire','reload']
-                if actor=='BARRET':clips=['idle_0','fire','altfire']
-                if actor in ('COIN','DECAY'):clips=['idle_0','fire','select']
+                if actor in ('BARRET','LIGHTER'):clips=['idle_0','fire','altfire']
+                if actor in ('COIN','DECAY','CODEDEC','CODEDEC2'):clips=['idle_0','fire','select']
             else:
                 path='CHARS/MODELS/'+actor+'.ABC'
                 skins=['CHARS/SKINS/'+actor+s+'.DTX' for s in ['', '_HEAD']]
@@ -80,8 +80,10 @@ def actors(index, out):
                 anim.write(struct.pack('<I',len(times)))
                 anim.write(struct.pack('<%dI'%len(times),*times))
                 anim.write(frames[:,:3].transpose(0,2,1).astype('<f4').tobytes())
-    for weapon in ['P38','DRAGUNOV','S&W','DELISLE','SUNGLASSES']:
-        with wave.open(io.BytesIO(rez.read(index['GUNS/SND/'+weapon+'/FIRE.WAV']))) as w:
+    sounds={name:name+'/FIRE' for name in ['P38','DRAGUNOV','S&W','DELISLE','SUNGLASSES','LIGHTER']}
+    sounds.update(WELDER='LIGHTER/ALTFIRE',CODEDEC='CODE_DEC/ACTIVATE')
+    for weapon,sample in sounds.items():
+        with wave.open(io.BytesIO(rez.read(index['GUNS/SND/'+sample+'.WAV']))) as w:
             assert (w.getframerate(),w.getnchannels(),w.getsampwidth())==(22050,1,2)
             (out/(weapon+'.pcm')).write_bytes(w.readframes(w.getnframes()))
 
@@ -126,7 +128,7 @@ def write_target(f,track,placed):
 
 def logic(index,out):
     from campaign import chapters
-    import dialogue,intelligence,placement,re,keyframes
+    import dialogue,intelligence,placement,re,keyframes,devices
     attributes=rez.read(index['ATTRIBUTES/AIBUTES.TXT']).decode('latin1')
     near=float(re.search(r'(?m)^NoFOVDistance\s*=\s*([\d.]+)',attributes)[1])
     sight={}
@@ -144,7 +146,8 @@ def logic(index,out):
             items={item.strip().lower() for row in rows for item in row.split(',')}
             return sum(1<<j for j,name in enumerate(names) if name in items)
         arms=mask('Weapons',('p38','dragunov','revolver','delisle'))
-        tools=mask('Gadgets',('barrette','coin','decay powder','barrettepoison','sunglasses'))
+        tools=mask('Gadgets',('barrette','coin','decay powder','barrettepoison','sunglasses','lighter','welder','code breaker'))
+        if mask('Ammo',('welder',)):tools|=64
         for name in re.findall(r'(?im)^Level\d+\s*=.*?([MT]\d\dS\d\d)',block):
             loadouts[name.upper()]=(arms,tools)
     captions=dialogue.subtitles()
@@ -153,7 +156,7 @@ def logic(index,out):
         data=rez.read(index['WORLDS/'+level+'.DAT'])
         with (out/(level+'.evt')).open('wb') as f:
             guns=weapons(index,generic)
-            f.write(b'EVTC'+guns[4:]+bytes(loadouts[level]) if generic else guns)
+            f.write(b'EVTD'+guns[4:]+bytes(loadouts[level]) if generic else guns)
             placed=list(objects(data))
             if generic:
                 ai_doors=[o['Name'].lower().encode('latin1') for o in placed
@@ -165,7 +168,8 @@ def logic(index,out):
                 for track,model_obj,seq in keyframes.tracks(placed):
                     keyframes.write(f,track,model_obj,seq)
             slots=intelligence.slots(level,placed) if generic else {}
-            floor=placement.Floor(index,out/(level+'.col')) if slots else None
+            device_slots=devices.slots(level,placed,slots)
+            floor=placement.Floor(index,out/(level+'.col')) if slots or device_slots else None
             for o in placed:
                 if level=='T01S03' and o['class']=='KeyFramer':
                     write_target(f,o,placed)
@@ -202,7 +206,11 @@ def logic(index,out):
                     text=captions.get(info,'') if o['ShowPopup'] else ''
                     props.append(text.encode('latin1'))
                     if o.get('PickedUpCommand'):props.append(o['PickedUpCommand'].encode('latin1'))
+                if generic and tag=='KeyPad' and o['DisabledCmd']:
+                    props.append(o['DisabledCmd'].encode('latin1'))
                 if generic and tag=='WeaponItem':
+                    if devices.tool(o):
+                        o['Pos']=floor.position(o,devices.handheld(devices.tool(o))['Filename'])
                     props.append(o.get('WeaponType','').lower().encode('latin1'))
                     if o.get('PickupTriggerMessage'):props.append(o['PickupTriggerMessage'].encode('latin1'))
                 if generic and tag=='Lock' and o.get('UnlockCommand'):
@@ -249,9 +257,13 @@ def logic(index,out):
                         for flag,key in enumerate(('StartOn','CanSkip','OneTimeOnly','CreateCamera'),3):
                             if o.get(key):bits|=1<<flag
                     f.write(struct.pack('<3fI',*o.get('Dims',(0,0,0)),bits))
+                    if tag in ('Lock','KeyPad','WeaponItem'):
+                        f.write(struct.pack('<B',device_slots.get(id(o),255)))
                     if tag=='Lock':
-                        pickable=not o['Weldable'] and not o['Lightable']
-                        f.write(struct.pack('<Bff',pickable,o['MinUnlockHitPts'],o['MaxUnlockHitPts']))
+                        ammo=27 if o['Weldable'] else 22 if o['Lightable'] else 28
+                        f.write(struct.pack('<BBff',ammo,o['RemoveWhenUnlocked'],o['MinUnlockHitPts'],o['MaxUnlockHitPts']))
+                    if tag=='KeyPad':
+                        f.write(struct.pack('<Bff',bool(o.get('SpaceCodeBreaker')),o['MinPickTime'],o['MaxPickTime']))
                     if tag=='Switch':
                         keyframes.text(f,o.get('OffTriggerMessage',''))
                     if tag=='Intelligence':

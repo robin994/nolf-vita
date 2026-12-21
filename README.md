@@ -1,6 +1,10 @@
 # NOLF 1 per PS Vita
 
-La build 00.15 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
+La build 00.16 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
+
+## Strumenti nella 00.16
+
+Croce usa l’accendino, il saldatore o la forcina vicino a un oggetto compatibile, se disponibili. Con il Code Breaker, Croce collega lo strumento al tastierino. Al termine della decodifica, Croce lo recupera. Per aggiornare occorre sostituire insieme VPK e dati EVTD/ABC6. [Prove e limiti](docs/mission-0016.txt)
 
 ## Porte e collisioni nella 00.15
 
@@ -45,7 +49,7 @@ La verifica della 00.09 su Vita3K con i comandi manuali, partendo dal selettore,
 
 ## Campagna e sequenze nella 00.08
 
-Il convertitore genera illuminazione, collisioni dinamiche ed eventi per tutte le scene e volumi di navigazione per le 52 mappe che li contengono. Le quattro scene di Misfortune in Morocco usano ancora la logica dedicata della 00.06. Le altre 57 ora usano EVTC e una parte delle classi del gioco. Le guardie impiegano modelli provvisori. L'avvio di una scena non garantisce di poterla terminare.
+Il convertitore genera illuminazione, collisioni dinamiche ed eventi per tutte le scene e volumi di navigazione per le 52 mappe che li contengono. Le quattro scene di Misfortune in Morocco usano ancora la logica dedicata della 00.06. Le altre 57 ora usano EVTD e una parte delle classi del gioco. Le guardie impiegano modelli provvisori. L'avvio di una scena non garantisce di poterla terminare.
 
 Le sequenze con comando di chiusura e CanSkip attendono Croce. Il port esegue i messaggi di chiusura e rispetta OneTimeOnly. Regia, dialoghi, audio delle sequenze e scelte interattive restano incompleti. L'atrio di T01S02 è separato dal set iniziale. Il comando originale del livello colloca Cate al punto ptp dopo il salto della sequenza. Il briefing la riconsegna al punto ptp2. In fondo al corridoio la chiusura della porta edoor1 avvia la discesa della cabina. Il piano della cabina è approssimato da una superficie rettangolare. Gli attacchi tra oggetti mobili restano incompleti.
 
@@ -97,9 +101,9 @@ python3 port/import_source.py "/percorso/nolfsrc-f5bdcc130c4bbd71ef9f4ad184f5e69
 
 L'importatore verifica lo SHA-256 dello ZIP e preserva i sorgenti in upstream/nolf. La build genera i file adattati in build/generated. Le dipendenze esterne della build Windows non sono incluse nel download. Il convertitore verifica i sette REZ contro il manifest GOTY Europa e genera 61 coppie di file .bin e .col. Le texture sono lette direttamente dai due REZ principali tramite offset specifici di quella versione.
 
-Con i dati GOTY già convertiti e il VPK compilato, `python3 -B port/package_update.py` crea e verifica il pacchetto locale della 00.15.
+Con i dati GOTY già convertiti e il VPK compilato, `python3 -B port/package_update.py` crea e verifica il pacchetto locale della 00.16.
 
-Dalla 00.14 basta aggiornare il VPK. Per aggiornare dalle versioni 00.08, 00.09, 00.10, 00.11, 00.12 o 00.13 installare il VPK della 00.15 e unire data/NOLF10001 dell’archivio di aggiornamento a ux0:data/NOLF10001, sostituendo i file omonimi. Sono necessari i nuovi file cast.bin e poses.bin insieme agli eventi, alla geometria, alle collisioni delle 57 scene EVTC e a SUNGLASSES.pcm. Da versioni precedenti o per una nuova installazione eseguire la conversione completa. Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
+Per aggiornare dalle versioni dalla 00.08 alla 00.15 installare il VPK della 00.16 e unire data/NOLF10001 dell’archivio di aggiornamento a ux0:data/NOLF10001, sostituendo i file omonimi. Sono necessari i nuovi file cast.bin e poses.bin insieme agli eventi, alla geometria, alle collisioni delle 57 scene EVTD e ai campioni PCM, inclusi LIGHTER, WELDER e CODEDEC. Da versioni precedenti o per una nuova installazione eseguire la conversione completa. Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
 
 ## Comandi
 
@@ -157,7 +161,7 @@ Il [test host 00.03](docs/mission-0003.txt) in tests/mission.cpp cerca percorsi 
 
 Il [replay assistito 00.02](docs/vita3k-mission-0002.txt) ha raggiunto quattro uscite in Vita3K, con nove eliminazioni nella prima scena e due nella seconda. La terza e la quarta verificano solo i passaggi tra obiettivi. Il VPK provato ha SHA-256 `7b6008f2e5f108f038e22c38309fd228ceaa05ebd392f4b4907d7223d2f4010d`. Il log dell'emulatore riporta 79 righe EXC_BAD_ACCESS, anche se il replay ha raggiunto la schermata finale. Non è stata verificata la stabilità su console. Il suggerimento X Continue può restare visibile anche alla fine del prototipo.
 
-`./test.sh` verifica gli archivi convertiti e i percorsi logici con dati reali. I test C++ usano AddressSanitizer e UndefinedBehaviorSanitizer. Il controllo degli asset copre UV, indici, dimensioni, 17 mesh e 51 sequenze di animazione.
+`./test.sh` verifica gli archivi convertiti e i percorsi logici con dati reali. I test C++ usano AddressSanitizer e UndefinedBehaviorSanitizer. Il controllo degli asset copre UV, indici, dimensioni, 20 mesh e 60 sequenze di animazione.
 
 Il [registro della precedente build 00.01 su Vita3K](docs/vita3k-levels.txt) riporta i caricamenti e lo stato GL al termine dell'inizializzazione di ogni mappa. Il test ha caricato 61 geometrie. Il posizionamento a terra è riuscito su 56 mappe. M01S04, M06S03, M10S02, M12S04 e M13S03 usano la telecamera libera. Il percorso automatico in M01S01 ha verificato l'arresto presso la parete e il passaggio nel corridoio. Il log dell'emulatore contiene EXC_BAD_ACCESS durante il cambio delle texture e un errore di rilascio memoria in uscita. Verificare su hardware.
 

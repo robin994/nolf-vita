@@ -1,0 +1,47 @@
+00.16 · Lock e KeyPad
+
+Il convertitore EVTD legge Lightable, Weldable, RemoveWhenUnlocked,
+MinUnlockHitPts e MaxUnlockHitPts dei 47 Lock. Venti usano la forcina,
+otto l'accendino e diciannove il saldatore. I 28 KeyPad sono visibili.
+Diciotto hanno un DisabledCmd e accettano il decodificatore. Gli altri
+dieci restano scenografia. Il tempo casuale usa MinPickTime e MaxPickTime.
+La dotazione iniziale proviene da MISSIONS.TXT e i pickup da WeaponItem.
+La nuova maschera inventario è conservata all'ingresso di scena. Per i
+salvataggi precedenti si mantengono le dotazioni iniziali dei nuovi strumenti.
+
+ObjectDLL
+prepare.py estrae le condizioni sul tipo di danno e il calcolo del danno
+da Lock.cpp, il controllo dell'ammo e l'avvio del timer da KeyPad.cpp.
+Il servizio locale gestisce l'interazione di prossimità, il timer, la
+visibilità, i comandi e il recupero. Il giocatore deve disporre dello
+strumento richiesto. Per gli intervalli nulli dell'addestramento viene
+applicato un punto. Nel gioco PC SpawnGadget crea un oggetto separato,
+qui si recupera il decodificatore direttamente dal tastierino.
+
+Client
+Il formato ABC6 aggiunge Lighter, CodeDec e CodeDec2 in prima persona.
+Il modello sul tastierino usa il socket Decipher della prima posa PC.
+Il campione di attivazione viene ripetuto con attenuazione entro 500
+unità. Con più tastierini contemporanei il mixer usa il più vicino.
+La saldatura usa altfire. Restano da riprodurre le particelle, la posa
+continua del decodificatore e le animazioni dei lucchetti aperti.
+Il modello delle mani usa la variante casual. Nessun confronto visivo
+fotogramma per fotogramma e nessuna conferma dell'audio su hardware.
+
+Verifiche automatiche
+./test.sh è terminato con codice 0. ASan e UBSan attivi per i test C++.
+I test con i dati reali inviano messaggi agli oggetti dei livelli.
+M07S01 rifiuta la forcina su paper1 e accetta l'accendino. M10S01 rifiuta
+il saldatore su KeyPad0, sblocca MetalDoor13 e MetalDoor14 dopo 150 passi
+da 0,1 secondi e ignora la riattivazione. M12S02 esegue il passaggio da
+5183 a 5188. M12S04 sblocca FenceGate2 con il saldatore. Una scena
+sintetica statica distinta verifica il comando Usa del client, il recupero
+del Code Breaker e gli eventi audio. Verificati 20 modelli e 60 clip.
+
+Vita3K
+VPK release, ATTRIBUTE2=12, PROFILE e NOLF_VERIFY disattivati. Sul profilo
+isolato tutti i 3009 file dati e l'eseguibile installato corrispondono al
+pacchetto. Il tour di caricamento ha registrato 61 scene uniche con loaded=1,
+active=1 e gl=0. Nel log restano 1582 messaggi Unhandled EXC_BAD_ACCESS.
+Tour disattivato. Nessuna prova manuale o profilazione. Il completamento
+della campagna resta da verificare.

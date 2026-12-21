@@ -48,6 +48,17 @@ def method(text,signature):
     return text[start:text.index('\n}',start)+2]+'\n'
 (out/'doors.inc').write_text(method(door,'LTFLOAT GetDoorWaveValue(')+
     method(door,'void Door::CalculateNewPos(')+method(rotating,'LTBOOL RotatingDoor::CalcAngle('))
+# Retain the PC gadget damage filters and random intervals. Model,
+# timer and inventory services are supplied by the Vita session.
+lock=method((game/'ObjectDLL/Lock.cpp').read_text(),'void Lock::HandleGadgetMsg(')
+pad=(game/'ObjectDLL/KeyPad.cpp').read_text()
+handle=method(pad,'void KeyPad::HandleGadgetMsg(')
+setup=method(pad,'void KeyPad::SetupDisabledState(')
+(out/'lock_filter.inc').write_text(lock[lock.index('LTBOOL bProcess'):lock.index('if (!bProcess)')]+
+    'return bProcess;\n')
+(out/'lock_damage.inc').write_text('return '+lock.split('damage.fDamage')[1].split('=',1)[1].split(';')[0].strip()+';\n')
+(out/'keypad.inc').write_text(handle[handle.index('if (pAmmo->eInstDamageType'):handle.rindex('}')])
+(out/'decipher.inc').write_text(next(line.strip() for line in setup.splitlines() if 'm_DecipherTimer.Start(' in line)+'\n')
 sense=(game/'ObjectDLL/AISense.cpp').read_text()
 (out/'sense.inc').write_text(method(sense,'void CAISense::IncreaseStimulation(')+
     method(sense,'void CAISense::DecreaseStimulation('))

@@ -89,11 +89,15 @@ def scenery(idx,data,batches,width,height,level,floor):
     count=0
     def path(name):
         return name.strip().upper().replace('\\','/').lstrip('/')
-    import intelligence
+    import intelligence,devices
     placed=list(objects(data))
     slots=intelligence.slots(level,placed) if not level.startswith('M01') else {}
     intel=intelligence.definitions(idx) if slots else {}
-    for o in placed:
+    tools=devices.slots(level,placed,slots)
+    attachments=[dict(o,**devices.handheld('CODEDEC'),attachment=tools[id(o)])
+                 for o in placed if o['class']=='KeyPad' and id(o) in tools]
+    socket=devices.socket(idx) if attachments else None
+    for o in placed+attachments:
         group=0
         if id(o) in slots:
             if not o['Visible'] or o['Type']=='Dims Only':continue
@@ -101,6 +105,11 @@ def scenery(idx,data,batches,width,height,level,floor):
             o=dict(o,**intel[o['Type']])
         elif level=='T01S03' and o['Name'] in TRAINING_PROPS:
             group=0x4000+14+TRAINING_PROPS.index(o['Name'])
+        elif 'attachment' in o:group=0x4000+o['attachment']
+        elif id(o) in tools and o['class']!='KeyPad':
+            group=0x4000+tools[id(o)]
+            if devices.tool(o):o=dict(o,**devices.handheld(devices.tool(o)))
+        elif not level.startswith('M01') and o['class']=='KeyPad' and o['Visible']:pass
         elif o['class'] not in ('Prop','PropType') or not o.get('Visible'):continue
         name=path(o['Filename'])
         skins=[path(k) for k in o['Skin'].split(';')]
@@ -119,6 +128,7 @@ def scenery(idx,data,batches,width,height,level,floor):
         cp,cy,cr=map(math.cos,(pitch,yaw,roll))
         sp,sy,sr=map(math.sin,(pitch,yaw,roll))
         for x,y,z,r,g,blue,alpha,u,v in struct.iter_unpack('<3f4B2f',raw[20:offset]):
+            if 'attachment' in o:x,y,z,_=socket@[x,y,z,1]
             x,y,z=[c*s for c,s in zip((x,y,z),o['Scale'])]
             x,y=x*cr-y*sr,x*sr+y*cr
             y,z=y*cp-z*sp,y*sp+z*cp

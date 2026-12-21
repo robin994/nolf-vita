@@ -14,15 +14,16 @@ static constexpr auto saveDir="ux0:data/NOLF10001/";
 static bool restoring;
 #endif
 static_assert(levelCount==campaign::Catalog::size);
-static Mesh cast[17];
-static SharedTexture look[17][2];
+static Mesh cast[20];
+static SharedTexture look[20][2];
 static bool available,active,explore;
 static GLuint atlas;
 static unsigned char widths[128];
 static SharedTexture scope;
 static bool assist,paused,scopeToggle;
 static mission::client::Controls controls;
-static std::vector<short> samples[5];
+static std::vector<short> samples[8];
+static std::atomic<int> decoderVolume{0};
 static std::atomic<int> voiceRequest{-1};
 static std::atomic<bool> quiet{false};
 static unsigned voiceSerial;
@@ -34,7 +35,7 @@ static int mixer(SceSize,void*){
     if(port<0)return port;
     FILE* voice=nullptr;
     int gun=-1;
-    unsigned pos=0;
+    unsigned pos=0,loop=0;
     while(!stop.load()){
         short pcm[512]={};
         int line=voiceRequest.exchange(-1);
@@ -54,6 +55,12 @@ static int mixer(SceSize,void*){
             if(pos>=samples[gun].size()){gun=-1;break;}
             x=std::clamp(int(x)+samples[gun][pos++],-32768,32767);
         }
+        int gain=decoderVolume.load();
+        if(!gain)loop=0;
+        else if(!quiet && !samples[7].empty())for(auto& x:pcm){
+            x=std::clamp(int(x)+gain*samples[7][loop]/256,-32768,32767);
+            if(++loop==samples[7].size())loop=0;
+        }
         if(sceAudioOutOutput(port,pcm)<0)break;
     }
     if(voice)fclose(voice);
@@ -64,13 +71,13 @@ struct Clip {
     std::vector<unsigned> times;
     std::vector<float> positions;
 };
-static Clip clips[17][3];
-static unsigned vertices[17];
+static Clip clips[20][3];
+static unsigned vertices[20];
 static bool load_poses(FILE* f){
     char magic[4];
-    if(!fread(magic,4,1,f)||memcmp(magic,"ABC5",4))return false;
-    size_t budget=16*1024*1024;
-    for(int id=0;id<17;id++){
+    if(!fread(magic,4,1,f)||memcmp(magic,"ABC6",4))return false;
+    size_t budget=20*1024*1024;
+    for(int id=0;id<20;id++){
         unsigned n;
         if(!fread(&n,4,1,f)||n!=vertices[id])return false;
         for(auto& clip:clips[id]){
@@ -113,7 +120,7 @@ static bool meshes(FILE* f){
         unsigned count=m.count[0]+m.count[1];
         if(fread(m.vertices,24,n,f)!=n||fread(m.indices,2,count,f)!=count)return false;
         for(unsigned j=0;j<count;j++)if(m.indices[j]>=n)return false;
-        for(int k=0;k<(slot>=15?1:2);++k){
+        for(int k=0;k<(slot>=18?1:2);++k){
             auto& skin=look[slot][k];
             unsigned bytes;
             if(!fread(&bytes,4,1,f))return false;
@@ -167,8 +174,8 @@ static void init(){
         else {level=catalog.scenes[0].level;saves.read(saveDir);}
     }
 #endif
-    const char* guns[]={"P38","DRAGUNOV","S&W","DELISLE","SUNGLASSES"};
-    for(int i=0;i<5;i++){
+    const char* guns[]={"P38","DRAGUNOV","S&W","DELISLE","SUNGLASSES","LIGHTER","WELDER","CODEDEC"};
+    for(int i=0;i<8;i++){
         char path[80];
         snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.pcm",guns[i]);
         f=fopen(path,"rb");
@@ -190,7 +197,7 @@ static void close(){
     for(auto& pair:look)for(auto& t:pair)if(t.m_pRenderData)api.UnbindTexture(&t);
 }
 static void start(script::Entry entry=script::Entry::Fresh,const mission::Checkpoint* saved=nullptr){
-    voiceRequest=0;voiceSerial=0;quiet=false;
+    decoderVolume=0;voiceRequest=0;voiceSerial=0;quiet=false;
     active=false;zoom=1;paused=scopeToggle=false;controls={};
     if(!available || explore || replay || (level>=4 && !catalog.ready) || !world || !hasCollision)return;
     char path[80];
@@ -369,6 +376,7 @@ static void caption(const std::string& text){
 }
 static void draw(){
     quiet=paused;
+    decoderVolume=mission::s.decoderVolume;
     if(voiceSerial!=mission::s.voiceSerial){
         voiceSerial=mission::s.voiceSerial;
         voiceRequest=mission::s.voice;
@@ -383,7 +391,7 @@ static void draw(){
         glPushMatrix();glTranslatef(a.pos.x,a.pos.y,a.pos.z);
         glRotatef(a.yaw*57.29578f,0,1,0);drawMesh(a.model);
         if(a.hostile()){
-            int held=a.model==0?15:16;
+            int held=a.model==0?18:19;
             pose(held,motion,clock);drawMesh(held);
         }
         glPopMatrix();
@@ -410,7 +418,8 @@ static void draw(){
         int weapon=s.gun<2?4+s.gun:6+s.gun;
         if(gadget){
             // First-person Pos values from GOTY WEAPONS.TXT.
-            static constexpr float offsets[][3]={{.4f,-.8f,1.9f},{.3f,-.5f,1.9f},{.3f,-.8f,1.8f}};
+            static constexpr float offsets[][3]={{.4f,-.8f,1.9f},{.3f,-.5f,1.9f},{.3f,-.8f,1.8f},
+                {.4f,-.7f,1.8f},{.3f,-1.f,1.9f},{.3f,-1.f,1.9f}};
             unsigned index=unsigned(s.gadget)-1;
             weapon=12+index;
             auto p=offsets[index];

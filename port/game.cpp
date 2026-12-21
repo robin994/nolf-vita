@@ -71,7 +71,9 @@ struct Object {
     float remaining=0;
     bool speaking=false;
     unsigned hits=0;
-    bool pickable=false;
+    unsigned tool=0,deviceBit=0;
+    bool disabled=false,space=false,removeOnUnlock=true;
+    float decipher=0;
     float pickMin=1,pickMax=1,picked=0;
     TriggerCounter trigger;
     Point dims{};
@@ -325,20 +327,12 @@ void acquire(int id){
         s.weapons|=1u<<id;
     }
 }
-// Lock::HandleGadgetMsg uses the lock's random damage interval.
-// The GOTY training gate has a zero interval and a one-point latch.
-void pickLock(Object& lock){
-    if(!lock.pickable || lock.removed || (lock.flags&5))return;
-    lock.picked+=lockRandom.range(lock.pickMin,lock.pickMax);
-    if(lock.picked<lock.h.required)return;
-    lock.removed=true;
-    for(auto& cmd:lock.cmds)script::run(cmd.c_str());
-    if(s.scene==52)s.hiddenProps|=propBit(lock.h.name);
-}
+#include "gadget_runtime.inc"
 void dispatch(const string& n,const string& m){
-    // GOTY WEAPONS.TXT Ammo28 is BarretteLockpick.
-    if(m=="gadget 28" && s.lockpick){
-        for(auto& o:objects)if(o.pickable && n==o.h.name)pickLock(o);
+    if(starts(m,"gadget ")){
+        char* end=nullptr;
+        auto ammo=strtoul(m.c_str()+7,&end,10);
+        if(!*end && ammo<=28)for(auto& o:objects)if(o.tool && n==o.h.name)applyTool(o,ammo);
     }
     for(auto& o:objects)if(o.track>=0 && n==o.h.name){
         size_t start=0;
@@ -404,6 +398,7 @@ void dispatch(const string& n,const string& m){
             s.weapons=0;s.reload=s.cooldown=s.recoil=0;
             for(int i=0;i<4;i++)s.ammo[i]=s.reserve[i]=0;
             s.lockpick=s.poison=s.coin=s.powder=s.sunglasses=s.cameraActive=false;
+            s.lighter=s.welder=s.decoder=s.spaceDecoder=false;
             s.equip(Gadget::None);
         }
         if(s.scene>4 && (starts(m,"acquireweapon ") || starts(m,"changeweapon "))){
@@ -413,6 +408,10 @@ void dispatch(const string& n,const string& m){
                 if(starts(m,"acquireweapon "))acquire(id);
                 if(s.weapons&(1u<<id)){s.gun=id;s.reload=0;s.equip(Gadget::None);}
             }
+        }
+        if(m=="acquireweapon lighter")s.lighter=true;
+        if(m=="acquireweapon code breaker" || m=="acquireweapon space code breaker"){
+            s.decoder=true;s.spaceDecoder=m=="acquireweapon space code breaker";
         }
         if(m=="acquireweapon sunglasses")s.sunglasses=true;
         if(m=="objective removeall")script::objective("removeall",0);
@@ -537,6 +536,12 @@ void interact(bool use){
                 else if(item=="barrette,barrettelockpick")s.lockpick=true;
                 else if(item=="barrette,barrettepoison")s.poison=true;
                 else if(item=="sunglasses,camera" || item=="sunglasses")s.sunglasses=true;
+                else if(item=="lighter,lighter" || item=="lighter")s.lighter=true;
+                else if(item=="lighter,welder")s.welder=true;
+                else if(item=="code breaker" || item=="space code breaker"){
+                    if(s.decoder)continue;
+                    s.decoder=true;s.spaceDecoder=item=="space code breaker";
+                }
                 else if(item=="coin")s.coin=true;
                 else if(item=="decay powder")s.powder=true;
                 else continue;
@@ -545,7 +550,7 @@ void interact(bool use){
                     if(item=="coin"){s.hiddenProps|=propBit("coin");s.equip(Gadget::Coin,2);}
                     if(item=="decay powder"){s.hiddenProps|=propBit("decay");s.equip(Gadget::Powder,2);}
                 }
-                o.removed=true;
+                o.removed=true;s.hiddenProps|=o.deviceBit;
                 for(size_t j=1;j<o.cmds.size();++j)script::run(o.cmds[j].c_str());
             }
             if(s.scene==52 && !strcmp(o.h.type,"Switch") && starts(o.h.name,"charge") && o.hits)continue;
@@ -566,10 +571,10 @@ void interact(bool use){
                     if(d<best && forward>d*.55f && world->visible(eye(),face)){closest=&o;best=d;}
                 }
             }
-            if(!strcmp(o.h.type,"Switch") || o.pickable){
+            if(!strcmp(o.h.type,"Switch") || o.tool){
                 // Lock origins are inside the gate AABB. Aim for the
                 // exposed keyhole on its approach side, keeping walls solid.
-                if(o.pickable){
+                if(o.tool){
                     float dx=cam[0]-p.x,dz=cam[2]-p.z;
                     float scale=4.f/std::max(4.f,hypotf(dx,dz));
                     p.x+=dx*scale;p.z+=dz*scale;
@@ -601,13 +606,8 @@ void interact(bool use){
             }else if(!closest->activation[closest->activated].empty()){
                 s.hint="X  Talk";
                 if(use)talk(*closest);
-            }else if(!strcmp(closest->h.type,"Lock")){
-                s.hint=s.lockpick?"X  Pick lock":"Lockpick required";
-                if(use && !(closest->flags&1) && s.lockpick && s.pickCooldown<=0){
-                    s.pickCooldown=.8f;
-                    s.equip(Gadget::Barrette,1);
-                    pickLock(*closest);
-                }
+            }else if(closest->tool){
+                useDevice(*closest,use);
             }else{
                 if(s.scene==52 && !(closest->flags&1) && starts(closest->h.name,"charge"))s.hint="X  Disarm";
                 if(use)fireObject(*closest);
@@ -972,7 +972,8 @@ const Checkpoint& entrance(){return initial;}
 static Checkpoint capture(){
     Checkpoint c;
     c.scene=s.scene;c.health=s.health;c.gun=s.gun;c.weapons=s.weapons;
-    c.items=s.lockpick|(s.coin<<1)|(s.powder<<2)|(s.poison<<3)|(s.sunglasses<<4);
+    c.items=s.lockpick|(s.coin<<1)|(s.powder<<2)|(s.poison<<3)|(s.sunglasses<<4)|
+            (s.lighter<<5)|(s.welder<<6)|(s.decoder<<7)|(s.spaceDecoder<<8)|512u;
     c.kills=s.kills;c.intel=s.intelCount;
     for(int i=0;i<4;i++){c.ammo[i]=s.ammo[i];c.reserve[i]=s.reserve[i];}
     c.goals=script::goals();
@@ -994,17 +995,18 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
     }
     s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && magic[3]!='A' && magic[3]!='B' && magic[3]!='C'))return false;
+    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && magic[3]!='A' && magic[3]!='B' && magic[3]!='C' && magic[3]!='D'))return false;
     unsigned gunCount=magic[3]>='6'?4:2;
     if(fread(guns,sizeof(Gun),gunCount,f)!=gunCount)return false;
     unsigned intelSlots=0;
-    if(magic[3]=='C'){
+    if(magic[3]>='C'){
         unsigned char arms,tools;
-        if(!fread(&arms,1,1,f) || arms>15 || !fread(&tools,1,1,f) || tools>31)return false;
+        if(!fread(&arms,1,1,f) || arms>15 || !fread(&tools,1,1,f) || (magic[3]=='C' && tools>31))return false;
         s.weapons=arms;s.gun=0;
         while(arms && !(arms&(1u<<s.gun)))++s.gun;
         s.lockpick=tools&1;s.coin=tools&2;s.powder=tools&4;
         s.poison=tools&8;s.sunglasses=tools&16;
+        s.lighter=tools&32;s.welder=tools&64;s.decoder=tools&128;
     }else if(magic[3]>='8'){
         unsigned char camera;
         if(!fread(&camera,1,1,f) || camera>1)return false;
@@ -1037,6 +1039,11 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
         s.gun=incoming.gun;s.weapons=incoming.weapons;
         s.lockpick=incoming.items&1;s.coin=incoming.items&2;s.powder=incoming.items&4;
         s.poison=incoming.items&8;s.sunglasses=incoming.items&16;
+        // Older checkpoints have no tool fields. Keep the chapter defaults.
+        if(incoming.items&512){
+            s.lighter=incoming.items&32;s.welder=incoming.items&64;
+            s.decoder=incoming.items&128;s.spaceDecoder=incoming.items&256;
+        }
         for(int i=0;i<4;i++){
             if(incoming.ammo[i]>unsigned(s.capacity[i]) || incoming.reserve[i]>4u*s.capacity[i])return false;
             s.ammo[i]=incoming.ammo[i];s.reserve[i]=incoming.reserve[i];
@@ -1064,18 +1071,41 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
             unsigned allowed=!strcmp(h.type,"CinematicTrigger")?127u:7u;
             if(starts(h.type,"AI_BAD_")){
                 if(scene==52 && magic[3]>='6')allowed=511;
-                else if(magic[3]=='C')allowed|=Investigate;
+                else if(magic[3]>='C')allowed|=Investigate;
             }
             if(!fread(&o.dims,12,1,f) || !fread(&o.flags,4,1,f) || (o.flags&~allowed))return false;
             for(float d:{o.dims.x,o.dims.y,o.dims.z})if(!(d>=0 && d<100000))return false;
         }
-        if(!strcmp(h.type,"Lock")){
-            o.pickable=scene==52;
-            if(magic[3]=='C'){
-                unsigned char pick;
-                if(!fread(&pick,1,1,f) || pick>1 || !fread(&o.pickMin,4,1,f) ||
-                   !fread(&o.pickMax,4,1,f) || !(o.pickMin>=0 && o.pickMin<=o.pickMax && o.pickMax<=10000))return false;
-                o.pickable=pick;
+        bool lock=!strcmp(h.type,"Lock"),pad=!strcmp(h.type,"KeyPad");
+        if(magic[3]=='D' && (lock || pad || !strcmp(h.type,"WeaponItem"))){
+            unsigned char slot;
+            if(!fread(&slot,1,1,f))return false;
+            if(slot!=255){
+                if(slot>=32 || (intelSlots&(1u<<slot)))return false;
+                o.deviceBit=1u<<slot;
+                intelSlots|=o.deviceBit;
+                if(pad || (o.flags&4))s.hiddenProps|=o.deviceBit;
+            }else if(lock || (pad && h.count))return false;
+        }
+        if(lock || (pad && magic[3]=='D')){
+            if(scene==52 && lock){o.tool=PickAmmo;o.deviceBit=propBit(h.name);}
+            if(magic[3]>='C'){
+                unsigned char kind,remove=1;
+                if(!fread(&kind,1,1,f))return false;
+                if(lock && magic[3]=='D' && (!fread(&remove,1,1,f) || remove>1))return false;
+                o.removeOnUnlock=remove;
+                if(!fread(&o.pickMin,4,1,f) || !fread(&o.pickMax,4,1,f) ||
+                   !(o.pickMin>=0 && o.pickMin<=o.pickMax && o.pickMax<=10000))return false;
+                if(pad){
+                    if(kind>1 || o.pickMin<=0)return false;
+                    o.space=kind;o.tool=h.count?DecoderAmmo:0;
+                }else if(magic[3]=='C'){
+                    if(kind>1)return false;
+                    o.tool=kind?PickAmmo:0;
+                }else{
+                    if(kind!=WelderAmmo && kind!=FlameAmmo && kind!=PickAmmo)return false;
+                    o.tool=kind;
+                }
                 if(!o.pickMax)o.pickMin=o.pickMax=1;
             }
         }
@@ -1240,6 +1270,9 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
         }
         drain();
         s.pickCooldown-=dt;
+        updateKeypads(dt);drain();
+        if((s.gadget==Gadget::Decoder || s.gadget==Gadget::SpaceDecoder) &&
+           !s.decoder && s.pickCooldown<=0)s.equip(Gadget::None);
         if(!s.choices.empty()){
             if(use)for(auto& o:objects)if(o.playing && o.speaking && o.selected<0 && s.selection<o.lines[o.cursor].choices.size()){
                 o.selected=int(s.selection);o.replyIndex=0;
@@ -1338,7 +1371,9 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
         }
     }
     drain();
+    s.deviceSound=-1;
     interact(use);
+    if(s.deviceSound>=0)sound=s.deviceSound;
     if(!s.exit && !*s.hint){
         if(auto d=world->nearDoor(player)){
             s.hint=d->data.locked?"Locked":d->open?"X  Close":"X  Open";

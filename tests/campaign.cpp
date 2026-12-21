@@ -63,6 +63,7 @@ static void checkpoint_tests(const std::string& dir,walk::Collision& map){
     assert(s.sunglasses && s.lockpick && s.coin);
     assert(std::any_of(s.actors.begin(),s.actors.end(),[](auto& a){return a.hearsCoin;}));
     s.health=37;s.weapons=11;s.gun=3;s.ammo[3]=2;s.reserve[3]=7;
+    s.lighter=false;s.welder=s.decoder=s.spaceDecoder=true;
     s.kills=4;s.intelCount=2;s.lockpick=s.coin=s.sunglasses=true;
     s.flashlight=s.cameraActive=true;s.reload=1;s.collected=7;
     script::objective("completed",5030);
@@ -70,6 +71,7 @@ static void checkpoint_tests(const std::string& dir,walk::Collision& map){
     auto verify=[&]{
         assert(s.scene==7 && s.health==37 && s.weapons==11 && s.gun==3);
         assert(s.ammo[3]==2 && s.reserve[3]==7 && s.kills==4 && s.intelCount==2);
+        assert(!s.lighter && s.welder && s.decoder && s.spaceDecoder);
         assert(s.lockpick && s.coin && s.sunglasses && !s.flashlight && !s.cameraActive);
         assert(!s.reload && !s.collected && !s.failed && !s.exit);
         assert(script::done(5030) && script::has(5999));
@@ -113,6 +115,71 @@ static void checkpoint_tests(const std::string& dir,walk::Collision& map){
     verify();
     assert(!remove(second.c_str()) && !remove(saves.path(folder,1).c_str()) && !rmdir(tmp));
     fprintf(stderr,"M02S02 -> M02S03 inventory, retry and disk recovery passed\n");
+}
+// Fixed collision fixture with no movement input. Exercise the same Use
+// action as the client, including placement, sound and recovery.
+static void device_actions(const std::string& dir,walk::Collision& map){
+    auto f=tmpfile();
+    assert(f);
+    unsigned count=2;
+    walk::Triangle floor[]={
+        {{-160,0,-160},{160,0,-160},{160,0,160}},
+        {{-160,0,-160},{160,0,160},{-160,0,160}}
+    };
+    assert(fwrite(&count,4,1,f) && fwrite(floor,sizeof floor,1,f));
+    rewind(f);
+    assert(map.load(f));fclose(f);
+    navigation::load(nullptr,map);
+    unsigned char header[118];
+    f=fopen((dir+"M10S01.evt").c_str(),"rb");
+    assert(f && fread(header,sizeof header,1,f));fclose(f);
+    assert(!memcmp(header,"EVTD",4));
+    for(unsigned tool:{15,22,27}){
+        f=tmpfile();
+        assert(f);
+        auto put=[&](auto v){assert(fwrite(&v,sizeof v,1,f));};
+        assert(fwrite(header,sizeof header,1,f));put((unsigned short)0);
+        char name[48]="device",type[40]="Lock";
+        if(tool==15)strcpy(type,"KeyPad");
+        assert(fwrite(name,sizeof name,1,f) && fwrite(type,sizeof type,1,f));
+        put(walk::Point{0,70,60});put(0.f);put(1u);put(1u);
+        put(0);put(walk::Point{});put(0u);put((unsigned char)3);
+        if(tool==15)put((unsigned char)0);
+        else{put((unsigned char)tool);put((unsigned char)1);}
+        put(1.f);put(1.f);
+        std::string command="msg player (objective add 5999)";
+        put((unsigned short)command.size());
+        assert(fwrite(command.data(),command.size(),1,f));
+        rewind(f);
+        float camera[]={0,45,0,0};
+        assert(mission::begin(f,32,map,camera));
+        fclose(f);
+        auto& s=mission::s;
+        auto tick=[&](bool use){
+            mission::Action input{};
+            input.use=use;
+            return mission::simulate(map,camera,.05f,input);
+        };
+        tick(false);
+        assert(!script::has(5999));
+        if(tool==15){
+            assert(!strcmp(s.hint,"X  Attach Code Breaker") && (s.hiddenProps&8));
+            tick(true);
+            assert(!s.decoder && s.deciphering==1 && !(s.hiddenProps&8));
+            for(int j=0;j<15;j++)tick(false);
+            assert(s.decoderVolume>0 && !script::has(5999));
+            for(int j=0;j<8;j++)tick(false);
+            assert(!s.decoderVolume && !s.deciphering && script::has(5999));
+            tick(true);
+            assert(s.decoder && (s.hiddenProps&8));
+        }else{
+            int sound=tick(true);
+            assert(sound==(tool==22?5:6) && s.gadget==mission::Gadget::Lighter);
+            assert(s.gadgetMotion==(tool==22?1:2) && (s.hiddenProps&8));
+            tick(false);assert(script::has(5999));
+        }
+    }
+    fprintf(stderr,"Use actions for decoder, lighter and welder verified\n");
 }
 int main(){
     mission::Vision vision;
@@ -606,6 +673,57 @@ int main(){
             mission::frame(.01f,0,false,false,false,false);
             assert(s.exit);
         }
+        if(path.find("M10S01")!=std::string::npos){
+            auto locked=[&](const char* name){
+                for(auto& d:map.doors)if(!strcmp(d.data.name,name))return bool(d.data.locked);
+                assert(false);return false;
+            };
+            assert(s.decoder && s.welder && locked("metaldoor13") && locked("metaldoor14"));
+            unsigned hidden=s.hiddenProps;
+            script::receive("keypad0","gadget 27");dialogueFrame();
+            assert(s.decoder && !s.deciphering && s.hiddenProps==hidden);
+            script::receive("keypad0","gadget 15");dialogueFrame();
+            assert(!s.decoder && s.deciphering==1 && s.hiddenProps!=hidden);
+            int ticks=0;
+            while(s.deciphering && ticks<205){
+                if(ticks<148)assert(locked("metaldoor13") && locked("metaldoor14"));
+                dialogueFrame();++ticks;
+            }
+            fprintf(stderr,"M10S01 keypad ticks %d failure=%d\n",ticks,s.failed);
+            assert(ticks>=149 && ticks<=201 && !s.failed && !s.deciphering);
+            assert(!locked("metaldoor13") && !locked("metaldoor14"));
+            script::receive("player","acquireweapon code breaker");
+            script::receive("keypad0","gadget 15");dialogueFrame();
+            assert(s.decoder && !s.deciphering);
+        }
+        if(path.find("M12S02")!=std::string::npos){
+            assert(!s.decoder);
+            script::receive("keypad1","gadget 15");dialogueFrame();
+            assert(!s.deciphering);
+            script::receive("player","acquireweapon code breaker");
+            script::receive("keypad1","gadget 15");dialogueFrame();
+            assert(s.deciphering && !script::done(5183));
+            for(int j=0;j<255 && s.deciphering;++j)dialogueFrame();
+            assert(!s.deciphering && script::done(5183) && script::has(5188));
+        }
+        if(path.find("M12S04")!=std::string::npos){
+            auto gate=std::find_if(map.doors.begin(),map.doors.end(),[](auto& d){return !strcmp(d.data.name,"fencegate2");});
+            assert(gate!=map.doors.end() && gate->data.locked && s.lighter && s.welder);
+            for(int j=0;j<6;j++)script::receive("lock2","gadget 22");
+            dialogueFrame();
+            assert(gate->data.locked);
+            for(int j=0;j<5;j++)script::receive("lock2","gadget 27");
+            dialogueFrame();
+            assert(!gate->data.locked);
+        }
+        if(path.find("M07S01")!=std::string::npos){
+            assert(s.lighter && s.lockpick);
+            unsigned hidden=s.hiddenProps;
+            script::receive("paper1","gadget 28");dialogueFrame();
+            assert(s.hiddenProps==hidden);
+            script::receive("paper1","gadget 22");dialogueFrame();
+            assert(s.hiddenProps!=hidden);
+        }
         if(path.find("M05S02")!=std::string::npos){
             // Server messages only. The level camera remains under script control.
             auto door=std::find_if(map.doors.begin(),map.doors.end(),[](auto& d){return !strcmp(d.data.name,"metaldoor0");});
@@ -626,5 +744,6 @@ int main(){
     assert(berlinVerified && patrols>=150 && traversed>=141);
     assert(volumes==52);
     checkpoint_tests(dir,map);
+    device_actions(dir,map);
     return errors!=0;
 }
