@@ -147,8 +147,14 @@ def logic(index,out):
         data=rez.read(index['WORLDS/'+level+'.DAT'])
         with (out/(level+'.evt')).open('wb') as f:
             guns=weapons(index,generic)
-            f.write(b'EVT9'+guns[4:]+struct.pack('<B',level in cameras) if generic else guns)
+            f.write(b'EVTA'+guns[4:]+struct.pack('<B',level in cameras) if generic else guns)
             placed=list(objects(data))
+            if generic:
+                ai_doors=[o['Name'].lower().encode('latin1') for o in placed
+                          if o['class'] in ('HingedDoor','RotatingDoor','Door') and o.get('AITriggerable')]
+                f.write(struct.pack('<H',len(ai_doors)))
+                for name in ai_doors:
+                    f.write(struct.pack('<H',len(name))+name)
             slots=intelligence.slots(level,placed) if generic else {}
             floor=placement.Floor(index,out/(level+'.col')) if slots else None
             for o in placed:
@@ -239,6 +245,9 @@ def logic(index,out):
                         switches=re.findall(r'(?i)\bsenses\s+(true|false|1|0)\b',o.get('Initial',''))
                         active=not switches or switches[-1].lower() in ('true','1')
                         f.write(struct.pack('<ffBB',distance,near,enabled,active))
+                        patrol=next((cmd.strip().lower() for cmd in reversed(o.get('Initial','').split(';'))
+                                     if cmd.strip().lower().startswith('patrol ')),'').encode('latin1')
+                        f.write(struct.pack('<H',len(patrol))+patrol)
                         f.write(struct.pack('<B',bool(o.get('PreserveActiveCmds'))))
                         for key in ('ActivateOn','ActivateOff'):
                             command=o.get(key,'').encode('latin1')

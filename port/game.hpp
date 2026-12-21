@@ -3,6 +3,7 @@
 #include "commands.hpp"
 #include <string>
 #include "combat.hpp"
+#include "patrol.hpp"
 namespace mission {
 using walk::Point;
 struct Vision {
@@ -31,6 +32,7 @@ struct Actor {
     bool searchPlanned=false;
     std::vector<navigation::Step> pursuit;
     Vision vision;
+    Patrol patrol;
     bool hostile() const {return model==0 || model==3;}
 };
 enum class Gadget { None, Barrette, Coin, Powder };

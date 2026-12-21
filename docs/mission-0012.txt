@@ -1,0 +1,43 @@
+00.12 · Pattuglie e porte
+
+Il convertitore scrive in EVTA i comandi Initial di pattuglia e i nomi
+delle porte AITriggerable per le 57 scene generiche. M01 conserva EVT3.
+Il server accetta anche gli ordini patrol ricevuti durante il gioco.
+port/prepare.py estrae da AIHumanState.cpp la selezione delle tappe in
+CAIHumanStatePatrol::Update e il corpo di UpdateTaskWait. Il percorso usa
+CAIPathMgr, le collisioni BSP, i volumi del livello e CAIMovementHuman.
+Le svolte vicino agli ostacoli usano verifiche locali di percorribilità.
+Il client riceve lo stato di camminata insieme alla posizione dell’attore.
+
+Il caricamento delle porte della 00.12 segue CAIVolume::Init usando il
+centro delle bounding box convertite. Come in Door::Activate, il permesso
+di attivazione dell’IA è indipendente da quello del giocatore.
+
+Prove automatiche su Mac
+./test.sh con AddressSanitizer e UndefinedBehaviorSanitizer. Il test di
+navigazione controlla separatamente i due permessi e la serratura.
+tests/campaign.cpp prova copie degli attori iniziali in isolamento e
+ripristina lo stato delle porte dopo ciascun percorso. Ogni prova dura al
+massimo 240 secondi simulati con passo di 0,05 s. Non include lo svolgimento
+delle sequenze, la percezione del giocatore, i dialoghi o il combattimento.
+Il test controlla la distanza dai nodi, il loro ordine e le pause.
+A Berlino stasi1 raggiunge le tappe 1, 2, 3, 2 e si orienta come nei DAT.
+La simulazione ordinaria verifica anche l’inizio della sua camminata.
+
+160 ordini iniziali trovati in 42 scene. In 34 scene si risolvono almeno
+due nodi per 150 pattuglie. Alcuni DAT citano punti assenti.
+136 pattuglie raggiungono ogni nodo almeno una volta. I 14 casi rimasti
+si leggono nelle righe Unfinished patrol. In M02S02 Door0 è bloccata
+all’avvio. Il messaggio di sblocco è su 1gk01 di garagekeyframer1.
+Mancano la gestione generale dei KeyFramer e gli stati di attacco in
+copertura. Le azioni animate alle tappe usano ancora la normale attesa.
+Mancano le battute casuali delle pattuglie e i modelli specifici degli NPC.
+
+Vita3K
+Il primo avvio si è interrotto in T01S01 con SIGABRT nel processo macOS
+di Vita3K. Il rapporto 160050 indica una free non valida. Causa aperta.
+Un secondo avvio con lo stesso VPK ha caricato M02S02 dal selettore con
+25 attori, 433 gruppi, nav=1 e gl=0. Dopo il salto della sequenza una
+guardia attraversa l’inquadratura e ritorna. Nessun comando di movimento.
+CoreAudio ha segnalato AudioQueueStart 1937010544. Audio non verificato.
+Nessuna profilazione. Campagna completa e fedeltà al PC da verificare.

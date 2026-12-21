@@ -157,3 +157,11 @@ assert constants.count('const LTFLOAT')==3
     .replace('g_pAIButeMgr->GetSenses()->fNoFOVDistanceSqr','nearDistance*nearDistance')
     .replace('m_pSenseMgr->IsAlert()','alert')
     .replace('LTFALSE','false'))
+
+# Keep the node progression, facing and wait task verbatim. Patrol chatter
+# depends on the PC sound manager and is independent of route selection.
+patrol=method(states,'void CAIHumanStatePatrol::Update()')
+body=patrol[patrol.index('LTBOOL bGotoNextNode'):patrol.rindex('}')]
+wait=method(states,'LTBOOL CAIHumanStatePatrol::UpdateTaskWait()')
+(out/'patrol.inc').write_text(body)
+(out/'patrol_wait.inc').write_text(wait[wait.index('{')+1:wait.rindex('}')])

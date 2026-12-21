@@ -145,6 +145,22 @@ bool adjacent(Box a,Box b,LTVector& center){
     return true;
 }
 }
+void bindDoors(const walk::Collision& world){
+    for(auto& v:manager.volumes){
+        v.doors[0]=v.doors[1]=Door{};
+        for(auto& d:world.doors){
+            auto box=d.data.box;
+            LTVector center;
+            // CAIVolume::Init selects AI-triggerable doors by their centre.
+            LTVector pos((box.lo.x+box.hi.x)*.5f,(box.lo.y+box.hi.y)*.5f,(box.lo.z+box.hi.z)*.5f);
+            if(world.hasAIFlags ? d.aiTriggerable && v.Inside(pos,box.hi.y-box.lo.y)
+                                : d.data.solid && adjacent(v.box,box,center)){
+                if(v.doors[1].leaf)break;
+                v.doors[v.HasDoors()?1:0]={&d,int(&d-world.doors.data())};
+            }
+        }
+    }
+}
 bool load(FILE* f,const walk::Collision& world){
     auto& volumes=manager.volumes;
     volumes.clear();
@@ -159,14 +175,6 @@ bool load(FILE* f,const walk::Collision& world){
             b.x<=131072 && b.y<=131072 && b.z<=131072))return false;
         v.m_vFrontTopRight=vectorOf(b);v.m_vFrontTopLeft.Init(a.x,b.y,b.z);
         v.m_vBackTopLeft.Init(a.x,b.y,a.z);v.m_vFrontBottomLeft.Init(a.x,a.y,b.z);
-        for(auto& d:world.doors){
-            auto box=d.data.box;
-            LTVector center;
-            if(d.data.solid && adjacent(v.box,box,center)){
-                if(v.doors[1].leaf)break;
-                v.doors[v.HasDoors()?1:0]={&d,int(&d-world.doors.data())};
-            }
-        }
     }
     if(fgetc(f)!=EOF || ferror(f))return false;
     for(auto& v:temp)for(int j=0;j<int(temp.size());++j){
@@ -177,6 +185,7 @@ bool load(FILE* f,const walk::Collision& world){
         }
     }
     volumes.swap(temp);
+    bindDoors(world);
     return true;
 }
 bool route(Point from,Point dest,std::vector<Step>& points){

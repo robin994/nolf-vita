@@ -1,22 +1,26 @@
 # NOLF 1 per PS Vita
 
-La build 00.11 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
+La build 00.12 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
+
+## Pattuglie nella 00.12
+
+Il server usa la selezione delle tappe e le attese di CAIHumanStatePatrol. Il formato EVTA conserva gli ordini di pattuglia iniziali e distingue AITriggerable da ActivateTrigger. In assenza di un percorso valido gli attori possono restare fermi. La prova isolata delle pattuglie copre 150 percorsi con almeno due nodi in 34 scene. [Verifiche e limiti della 00.12](docs/mission-0012.txt)
 
 ## Documenti e fotocamera nella 00.11
 
 - Croce raccoglie i documenti accessibili. Con gli occhiali disponibili, L + Triangolo attiva o disattiva la fotocamera, Su cambia ingrandimento e R scatta. Distanza, zoom e ostacoli condizionano lo scatto.
-- Le 57 scene EVT9 condividono il posizionamento dei modelli e dei punti di interazione. MoveToFloor usa le dimensioni ABC e le superfici di collisione iniziali del livello.
+- Le 57 scene EVTA condividono il posizionamento dei modelli e dei punti di interazione. MoveToFloor usa le dimensioni ABC e le superfici di collisione iniziali del livello.
 - [Verifiche e limiti della 00.11](docs/mission-0011.txt)
 
 ## Addestramento e dialoghi nella 00.10
 
-- Il port compila le funzioni TriggerMsg, Increment e Decrement di EventCounter.cpp. Il convertitore conserva le soglie e i comandi di sette scene. EVT9 include le risposte vocali e i comandi on e trigger dei 36 punti di scelta. I testi lunghi vanno a capo.
+- Il port compila le funzioni TriggerMsg, Increment e Decrement di EventCounter.cpp. Il convertitore conserva le soglie e i comandi di sette scene. EVTA include le risposte vocali e i comandi on e trigger dei 36 punti di scelta. I testi lunghi vanno a capo.
 - In T01S03 le quattro cariche contano una volta ciascuna. Le armi del poligono e i gadget compaiono e spariscono secondo i messaggi del DAT. Il comando resetinventory rimuove l'equipaggiamento. La prova inizia senza fucile.
 - Le prove automatiche e i loro limiti sono descritti in [mission-0010.txt](docs/mission-0010.txt).
 
 Per provare direttamente T01S03 premere SELECT, scegliere The Assignment / T01S03 e premere Croce. Il selettore avvia una sessione nuova senza gli obiettivi ereditati dall’ascensore.
 
-- EVT9 include i tempi delle battute, i sottotitoli dal ClientRes PC e i comandi di inizio e fine. Il convertitore ha recuperato 2.824 campioni su 2.863 ID numerici delle sequenze delle 57 scene successive o esterne a M01. Per le battute senza campione usa la durata stimata dal testo. Il mixer legge un canale vocale alla volta da voice/ a 22.050 Hz. La regia delle cinematiche e la gestione dei dialoghi sovrapposti sono incomplete.
+- EVTA include i tempi delle battute, i sottotitoli dal ClientRes PC e i comandi di inizio e fine. Il convertitore ha recuperato 2.824 campioni su 2.863 ID numerici delle sequenze delle 57 scene successive o esterne a M01. Per le battute senza campione usa la durata stimata dal testo. Il mixer legge un canale vocale alla volta da voice/ a 22.050 Hz. La regia delle cinematiche e la gestione dei dialoghi sovrapposti sono incomplete.
 - La scelta dell’arma del poligono usa i quattro testi PC e i trigger del livello. Su e giù selezionano una risposta, Croce conferma. Sono disponibili modelli, animazioni, audio e parametri di tiro del revolver e del De Lisle. Il danno, la posizione delle mani e le munizioni restano approssimati. I quattro bersagli usano traslazioni lineari tra i punti originali.
 - La raccolta degli oggetti è parziale. T01S03 usa i 14 modelli di intelligence indicati da INTELITEMS.TXT e il comando PickedUpCommand del DAT quando presente. Croce raccoglie un documento vicino. Il testo condivide lo spazio dei sottotitoli e può essere coperto dal parlato. Il comando destroy nasconde l’armatura della lezione senza modificare la protezione del giocatore. Croce usa la barretta sui lucchetti e sul manichino oppure la polvere sul corpo. I tre gadget hanno modelli e animazioni in prima persona. La moneta distrae la guardia, ma il proiettile in volo non viene disegnato. La polvere rimuove il corpo senza effetto particellare.
 - Il port include la ricerca PC del nodo di fallimento della prova di furtività. La stima del rumore usa velocità e distanza. Non distingue ancora le superfici. L e destra cambiano lo stato della torcia per la prova di rilevamento, senza illuminazione dinamica. Posizioni e reazioni delle guardie derivano dal DAT, con modelli provvisori.
@@ -25,7 +29,7 @@ La verifica della 00.09 su Vita3K con i comandi manuali, partendo dal selettore,
 
 ## Campagna e sequenze nella 00.08
 
-Il convertitore genera illuminazione, collisioni dinamiche ed eventi per tutte le scene e volumi di navigazione per le 52 mappe che li contengono. Le quattro scene di Misfortune in Morocco usano ancora la logica dedicata della 00.06. Le altre 57 ora usano EVT9 e una parte delle classi del gioco. Le guardie impiegano modelli provvisori. L'avvio di una scena non garantisce di poterla terminare.
+Il convertitore genera illuminazione, collisioni dinamiche ed eventi per tutte le scene e volumi di navigazione per le 52 mappe che li contengono. Le quattro scene di Misfortune in Morocco usano ancora la logica dedicata della 00.06. Le altre 57 ora usano EVTA e una parte delle classi del gioco. Le guardie impiegano modelli provvisori. L'avvio di una scena non garantisce di poterla terminare.
 
 Le sequenze con comando di chiusura e CanSkip attendono Croce. Il port esegue i messaggi di chiusura e rispetta OneTimeOnly. Regia, dialoghi, audio delle sequenze e scelte interattive restano incompleti. L'atrio di T01S02 è separato dal set iniziale. Il comando originale del livello colloca Cate al punto ptp dopo il salto della sequenza. Il briefing la riconsegna al punto ptp2. In fondo al corridoio la chiusura della porta edoor1 avvia la discesa della cabina. Il piano della cabina è approssimato da una superficie rettangolare. Gli attacchi tra oggetti mobili restano incompleti.
 
@@ -77,9 +81,9 @@ python3 port/import_source.py "/percorso/nolfsrc-f5bdcc130c4bbd71ef9f4ad184f5e69
 
 L'importatore verifica lo SHA-256 dello ZIP e preserva i sorgenti in upstream/nolf. La build genera i file adattati in build/generated. Le dipendenze esterne della build Windows non sono incluse nel download. Il convertitore verifica i sette REZ contro il manifest GOTY Europa e genera 61 coppie di file .bin e .col. Le texture sono lette direttamente dai due REZ principali tramite offset specifici di quella versione.
 
-Con i dati GOTY già convertiti e il VPK compilato, `python3 -B port/package_update.py` crea e verifica il pacchetto locale della 00.11.
+Con i dati GOTY già convertiti e il VPK compilato, `python3 -B port/package_update.py` crea e verifica il pacchetto locale della 00.12.
 
-Per aggiornare dalle versioni 00.08, 00.09 o 00.10 installare il VPK della 00.11 e unire data/NOLF10001 dell’archivio di aggiornamento a ux0:data/NOLF10001, sostituendo i file omonimi. Sono necessari i nuovi file cast.bin e poses.bin insieme agli eventi, alla geometria, alle collisioni delle 57 scene EVT9 e a SUNGLASSES.pcm. Da versioni precedenti o per una nuova installazione eseguire la conversione completa. Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
+Per aggiornare dalle versioni 00.08, 00.09, 00.10 o 00.11 installare il VPK della 00.12 e unire data/NOLF10001 dell’archivio di aggiornamento a ux0:data/NOLF10001, sostituendo i file omonimi. Sono necessari i nuovi file cast.bin e poses.bin insieme agli eventi, alla geometria, alle collisioni delle 57 scene EVTA e a SUNGLASSES.pcm. Da versioni precedenti o per una nuova installazione eseguire la conversione completa. Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
 
 ## Comandi
 

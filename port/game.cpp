@@ -59,6 +59,7 @@ struct Object {
     string activation[2];
     bool activated=false;
     Vision vision;
+    string patrol;
     unsigned char preserve=0;
     unsigned cursor=0;
     int selected=-1;
@@ -122,7 +123,48 @@ void add(const string& name,Point p,int model,bool sniper=false){
 void populate(const string& name,int model){
     if(auto o=findObj(name))add(name,o->h.pos,model);
 }
+void patrolCommand(Actor& a,const string& cmd){
+    Patrol p;
+    p.random.seed=a.aimSeed;
+    size_t i=cmd.find(' ');
+    while(i!=string::npos){
+        i=cmd.find_first_not_of(" \t",i);
+        if(i==string::npos)break;
+        size_t eq=cmd.find('=',i);
+        if(eq==string::npos)break;
+        auto key=cmd.substr(i,eq-i);
+        size_t start=cmd.find_first_not_of(" \t",eq+1);
+        if(start==string::npos)break;
+        i=cmd.find_first_of(" \t",start);
+        auto value=cmd.substr(start,i-start);
+        bool enabled=value=="true" || value=="1" || value=="yes";
+        if(key=="face")p.m_bFace=enabled;
+        if(key=="circle")p.m_bCircle=enabled;
+        if(key=="loop")p.m_bLoop=enabled;
+        if(key=="pts"){
+            size_t pos=0;
+            while(pos<value.size() && p.nodes.size()<12){
+                auto end=value.find(',',pos);
+                auto node=findObj(value.substr(pos,end-pos));
+                if(node && !strcmp(node->h.type,"AINode"))p.nodes.push_back({node->h.pos,node->h.yaw});
+                if(end==string::npos)break;
+                pos=end+1;
+            }
+        }
+    }
+    // DAT actors can be suspended over their floor. Resolve the initial
+    // vertical drop before requesting a route, without changing x or z.
+    if(a.patrol.nodes.empty() && p.nodes.size()>=2){
+        for(int drop=0;drop<=128;drop+=8){
+            float height=a.pos.y-drop;
+            if(world->stand(a.pos.x,a.pos.z,height)){a.pos.y=height;break;}
+        }
+    }
+    a.path.clear();a.goal=a.pos;
+    a.patrol=std::move(p);
+}
 void route(Actor& a,string list){
+    a.patrol={};
     a.path.clear();
     list=list.substr(0,list.find(' '));
     while(!list.empty()){
@@ -370,6 +412,8 @@ void dispatch(const string& n,const string& m){
         if(o && (starts(n,"cleaner") || starts(n,"senemy") || starts(n,"hostage") || starts(n,"charge")))
             add(n,o->h.pos,starts(n,"hostage")?6:3);
     }else if(auto a=actor(n)){
+        if(starts(m,"patrol "))patrolCommand(*a,m);
+        if(m=="idle")a->patrol={};
         auto dest=m.find("dest=");
         if(dest!=string::npos)route(*a,m.substr(dest+5));
         if(starts(m,"goto pts="))route(*a,m.substr(9));
@@ -740,6 +784,7 @@ void tossCoin(float pitch){
     }
 }
 void think(Actor& a,float dt){
+    a.patrol.moving=false;
     if(a.investigate>0 && (a.investigate-=dt)<=0)a.goal=a.home;
     Follow path{a,dt};
     if(a.assassin){
@@ -764,7 +809,7 @@ void think(Actor& a,float dt){
         }else sense.DecreaseStimulation(dt,1);
         return;
     }
-    if(!a.hostile() || !a.senses)return;
+    if(!a.hostile() || !a.senses){a.patrol.update(a,dt);return;}
     Point p=eye();
     Point muzzle=a.pos;muzzle.y+=23;
     bool sample=(a.visionCheck-=dt)<=0;
@@ -780,6 +825,7 @@ void think(Actor& a,float dt){
     a.burst.animation=std::max(0.f,a.burst.animation-dt);
     if(!a.seesPlayer){
         sense.DecreaseStimulation(dt,1);
+        if(a.search<=0){a.patrol.update(a,dt);return;}
         if(a.search>0){
             a.search-=dt;
             // Pursue the last visible location, never the hidden player's current position.
@@ -799,8 +845,8 @@ void think(Actor& a,float dt){
                     bool waiting=false;
                     for(int id:cmd.doors)if(id>=0 && unsigned(id)<world->doors.size()){
                         auto& door=world->doors[id];
-                        if(door.data.locked || door.range(a.pos)>100){a.search=0;return;}
-                        if(cmd.type==navigation::Step::Open && !door.open && door.data.interactive)
+                        if(!door.open && (door.data.locked || door.range(a.pos)>100)){a.search=0;return;}
+                        if(!door.open && door.aiTriggerable)
                             world->request(door,true,a.pos);
                         waiting|=!door.open || !door.notified;
                     }
@@ -821,7 +867,8 @@ void think(Actor& a,float dt){
         return;
     }
     sense.IncreaseStimulation(dt,1);
-    if(!sense.IsAlert())return;
+    if(!sense.IsAlert()){a.patrol.update(a,dt);return;}
+    a.patrol.interrupt();
     if(sample || a.search<=0){a.lastSeen=p;a.search=3;a.searchPlanned=false;}
     a.yaw=atan2f(a.lastSeen.x-a.pos.x,a.lastSeen.z-a.pos.z);
     Point impact{};
@@ -833,6 +880,7 @@ void think(Actor& a,float dt){
     }
 }
 }
+#include "patrol_runtime.inc"
 namespace script {
 void receive(const char* n,const char* m){if(queue.size()<512)queue.emplace_back(lower(n),lower(m));}
 }
@@ -877,7 +925,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
     }
     s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || magic[3]>'9')return false;
+    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && magic[3]!='A'))return false;
     unsigned gunCount=magic[3]>='6'?4:2;
     if(fread(guns,sizeof(Gun),gunCount,f)!=gunCount)return false;
     unsigned intelSlots=0;
@@ -886,6 +934,18 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
         if(!fread(&camera,1,1,f) || camera>1)return false;
         s.sunglasses=camera;
     }
+    for(auto& d:map.doors)d.aiTriggerable=magic[3]<'A' && d.data.interactive;
+    map.hasAIFlags=magic[3]=='A';
+    if(map.hasAIFlags){
+        unsigned short count;
+        if(!fread(&count,2,1,f) || count>4096)return false;
+        while(count--){
+            string name;
+            if(!readText(f,name) || name.empty() || name.size()>=48)return false;
+            for(auto& d:map.doors)if(name==d.data.name)d.aiTriggerable=true;
+        }
+    }
+    navigation::bindDoors(map);
     for(int i=0;i<(magic[3]>='6'?4:2);++i){
         auto& g=guns[i];
         if(g.nMinPerturb<0 || g.nMinPerturb>g.nMaxPerturb || g.nMaxPerturb>1000 ||
@@ -935,13 +995,14 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
             continue;
         }
         if(magic[3]>='6' && starts(h.type,"AI_")){
-            if(magic[3]=='9'){
+            if(magic[3]>='9'){
                 auto& v=o.vision;
                 if(!fread(&v.distance,4,1,f) || !fread(&v.nearDistance,4,1,f) ||
                    !fread(&v.enabled,1,1,f) || !fread(&v.active,1,1,f) ||
                    !(v.distance>=0 && v.distance<100000 && v.nearDistance>=0 && v.nearDistance<100000) ||
                    v.enabled>1 || v.active>1)return false;
             }
+            if(magic[3]=='A' && !readText(f,o.patrol))return false;
             if(!fread(&o.preserve,1,1,f) || o.preserve>1 || !readText(f,o.activation[0]) ||
                !readText(f,o.activation[1]))return false;
         }
@@ -1021,6 +1082,13 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
                 guard.yaw=o.h.yaw;
                 guard.vision=o.vision;
                 guard.senses=o.vision.active;
+                if(!o.patrol.empty())patrolCommand(guard,o.patrol);
+            }else if(!o.patrol.empty() && !(o.flags&4) && starts(type,"AI_")){
+                if(s.actors.size()>=128)return false;
+                add(o.h.name,o.h.pos,10);
+                auto& civilian=s.actors.back();
+                civilian.yaw=o.h.yaw;
+                patrolCommand(civilian,o.patrol);
             }
         }
         drain();

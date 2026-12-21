@@ -26,6 +26,7 @@ class Collision {
 public:
     std::vector<Leaf> doors;
     std::vector<Box> liquids;
+    bool hasAIFlags=false;
     struct Body {float vy=0;bool airborne=false,swimming=false;} body;
     bool blocked(Point p)const{
         for(auto& d:doors)if(d.blocks(p))return true;
@@ -80,6 +81,7 @@ public:
         return true;
     }
     bool load(FILE* f) {
+        hasAIFlags=false;
         unsigned n;
         if (fread(&n,4,1,f)!=1 || n>65535 || n==0) return false;
         triangles.resize(n);

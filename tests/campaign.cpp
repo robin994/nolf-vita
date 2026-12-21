@@ -56,7 +56,8 @@ int main(){
     check_catalog_errors(catalog);
     assert(catalog.next(0)==1 && catalog.next(3)==52 && catalog.next(48)==-1);
     static walk::Collision map;
-    int errors=0,volumes=0;
+    int errors=0,volumes=0,patrols=0,traversed=0;
+    bool berlinVerified=false;
     for(auto& row:catalog.scenes){
         std::string path=dir+levels[row.level];
         float camera[4];
@@ -87,6 +88,42 @@ int main(){
         }
         fclose(f);
         auto& s=mission::s;
+        // Copies exercise server AI independently. No player or campaign
+        // progress is simulated by these isolated route tests.
+        for(auto a:s.actors)if(a.patrol.nodes.size()>=2){
+            ++patrols;
+            const auto original=a.patrol.nodes;
+            const auto doors=map.doors;
+            bool berlin=path.find("M02S02")!=std::string::npos && a.name=="stasi1";
+            if(berlin){
+                assert(fabsf(a.yaw-4.88692f)<.001f && original.size()==3);
+                assert(a.vision.distance==768 && a.vision.nearDistance==256);
+            }
+            unsigned visits=0;
+            for(int j=0;j<4800 && !a.patrol.nodes.empty() && visits<original.size()+1;j++){
+                auto previous=a.pos;
+                a.patrol.update(a,.05f);
+                assert(hypotf(a.pos.x-previous.x,a.pos.z-previous.z)<6);
+                for(auto& d:map.doors)if(d.open && !d.notified){
+                    d.update(.05f,a.pos);d.openedEvent();
+                }
+                if(a.patrol.arrivals==visits)continue;
+                int index=a.patrol.m_iDirNode;
+                int expected=visits<original.size()?int(visits):a.patrol.m_bCircle?0:int(original.size())-2;
+                assert(index==expected && a.patrol.m_fWaitTimer>=3 && a.patrol.m_fWaitTimer<=6);
+                auto dest=original[index].pos;
+                assert(hypotf(a.pos.x-dest.x,a.pos.z-dest.z)<=2);
+                ++visits;
+                if(berlin){
+                    a.patrol.update(a,.05f);
+                    assert(a.patrol.arrived && fabsf(a.yaw-original[index].yaw)<.001f);
+                }
+            }
+            std::copy(doors.begin(),doors.end(),map.doors.begin());
+            if(berlin){assert(visits==4);berlinVerified=true;}
+            if(visits>=original.size())++traversed;
+            else fprintf(stderr,"Unfinished patrol %s %s %u/%zu\n",levels[row.level],a.name.c_str(),visits,original.size());
+        }
         if(mission::inCinema()){
             float x=camera[0],z=camera[2];
             mission::simulate(map,camera,1.f/60,{1,1,camera[3]});
@@ -341,7 +378,7 @@ int main(){
             for(auto& actor:s.actors)if(actor.name=="stasi1"){
                 foundStasi=true;
                 assert(actor.vision.distance==768 && actor.vision.nearDistance==256);
-                assert(fabsf(actor.yaw-4.88692f)<.001f);
+                assert(actor.patrol.nodes.size()==3 && actor.patrol.moving && actor.pos.x<848);
             }
             assert(foundStasi);
             assert(s.sunglasses);
@@ -425,6 +462,8 @@ int main(){
             assert(s.exit);
         }
     }
+    fprintf(stderr,"Initial patrols reaching every node %d/%d\n",traversed,patrols);
+    assert(berlinVerified && patrols>=150 && traversed>=136);
     assert(volumes==52);
     return errors!=0;
 }

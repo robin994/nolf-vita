@@ -19,7 +19,7 @@ struct Leaf {
     Point offset{};
     float yaw=0,sign=1;
     bool open=false,notified=false;
-    bool closing=false;
+    bool closing=false,aiTriggerable=false;
     bool closedEvent(){
         if(open){closing=true;return false;}
         if(!closing || yaw!=0 || fabsf(offset.x)+fabsf(offset.y)+fabsf(offset.z)>.01f)return false;

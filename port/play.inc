@@ -359,7 +359,7 @@ static void draw(){
     glEnableClientState(GL_VERTEX_ARRAY);glEnableClientState(GL_TEXTURE_COORD_ARRAY);glEnableClientState(GL_COLOR_ARRAY);
     mission::client::publish(s.actors);
     for(auto& a:mission::client::entities())if(a.hp && mission::distance(a.pos,mission::eye())<4000){
-        int motion=mission::distance(a.pos,a.goal)>=1 ? 1 : a.hostile() && a.timer>0 && !a.assassin ? 2 : 0;
+        int motion=a.walking || mission::distance(a.pos,a.goal)>=1 ? 1 : a.hostile() && a.timer>0 && !a.assassin ? 2 : 0;
         float clock=motion==2?.30f-a.timer:s.time+fabsf(a.pos.x)*.0001f;
         pose(a.model,motion,clock);
         glPushMatrix();glTranslatef(a.pos.x,a.pos.y,a.pos.z);

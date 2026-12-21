@@ -40,6 +40,22 @@ int main(){
     bool opened=false;
     for(auto& step:path)opened|=step.type==Step::Open;
     assert(opened);
+    // Door::Activate uses AITriggerable independently of ActivateTrigger.
+    map.hasAIFlags=true;
+    door.locked=1;
+    door.interactive=1;
+    navigation::bindDoors(map);
+    assert(route(a,b,path));
+    for(auto& step:path)assert(step.type!=Step::Open);
+    door.interactive=0;
+    map.doors.front().aiTriggerable=true;
+    navigation::bindDoors(map);
+    assert(!route(a,b,path));
+    door.locked=0;
+    assert(route(a,b,path));
+    opened=false;
+    for(auto& step:path)opened|=step.type==Step::Open;
+    assert(opened);
     assert(!route({-100,45,0},b,path) && path.empty());
     for(int n=1;n<=4;n++){
         std::string base="build/data/NOLF10001/M01S0"+std::to_string(n);
