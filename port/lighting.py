@@ -98,8 +98,17 @@ def scenery(idx,data,batches,width,height,level,floor):
                  for o in placed if o['class']=='KeyPad' and id(o) in tools]
     socket=devices.socket(idx) if attachments else None
     cameras=[o for o in placed if o['class']=='SecurityCamera' and not level.startswith('M01')]
-    camera_ids={id(o):j for j,o in enumerate(cameras)}
-    for o in placed+attachments:
+    camera_ids={id(o):3*j for j,o in enumerate(cameras)}
+    variants=[]
+    if cameras:
+        disabler=devices.socket(idx,'SECURITYCAM',b'Disabler','cam2xport')
+        for j,o in enumerate(cameras):
+            broken=dict(o,Filename=o['DestroyedFilename'],Skin=o['DestroyedSkin'])
+            tool=dict(o,**devices.handheld('CAMERADIS'),disabler=True)
+            variants.extend((broken,tool))
+            camera_ids[id(broken)]=3*j+1
+            camera_ids[id(tool)]=3*j+2
+    for o in placed+attachments+variants:
         group=0
         if id(o) in camera_ids:
             if not o['Visible']:continue
@@ -133,6 +142,7 @@ def scenery(idx,data,batches,width,height,level,floor):
         cp,cy,cr=map(math.cos,(pitch,yaw,roll))
         sp,sy,sr=map(math.sin,(pitch,yaw,roll))
         for x,y,z,r,g,blue,alpha,u,v in struct.iter_unpack('<3f4B2f',raw[20:offset]):
+            if 'disabler' in o:x,y,z,_=disabler@[x,y,z,1]
             if 'attachment' in o:x,y,z,_=socket@[x,y,z,1]
             x,y,z=[c*s for c,s in zip((x,y,z),o['Scale'])]
             x,y=x*cr-y*sr,x*sr+y*cr

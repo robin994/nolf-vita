@@ -13,7 +13,7 @@ struct Checkpoint {
     bool valid()const{
         if(!scene || scene>campaign::Catalog::size || !health || health>100 ||
            gun>=4 || weapons>15 || (weapons && !(weapons&(1u<<gun))) ||
-           items>1023 || kills>65535 || intel>65535)return false;
+           items>16383 || ((items>>10)&7)>5 || kills>65535 || intel>65535)return false;
         for(int i=0;i<4;i++)if(ammo[i]>100 || reserve[i]>400)return false;
         for(auto& list:goals.ids){
             bool ended=false;

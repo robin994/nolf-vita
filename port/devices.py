@@ -5,7 +5,7 @@ import rez
 def tool(o):
     if o['class']!='WeaponItem':return None
     name=o['WeaponType'].lower().split(',')[0]
-    return {'lighter':'LIGHTER','code breaker':'CODEDEC','space code breaker':'CODEDEC'}.get(name)
+    return {'camera disabler':'CAMERADIS','lighter':'LIGHTER','code breaker':'CODEDEC','space code breaker':'CODEDEC'}.get(name)
 
 
 def slots(level,placed,intel):
@@ -27,15 +27,15 @@ def handheld(name):
     return dict(Filename='GUNS/MODELS_HH/'+name+'_HH.ABC',Skin='GUNS/SKINS_HH/'+name+'_HH.DTX')
 
 
-def socket(index):
+def socket(index,model='KEYPAD',name=b'Decipher',clip='keypad'):
     import numpy as np
     from poses import Skeleton
-    data=rez.read(index['PROPS/MODELS/KEYPAD.ABC'])
-    pos=data.index(b'Decipher',data.index(b'Sockets'))
+    data=rez.read(index['PROPS/MODELS/'+model+'.ABC'])
+    pos=data.index(name,data.index(b'Sockets'))
     bone,=struct.unpack_from('<I',data,pos-6)
-    x,y,z,w,tx,ty,tz=struct.unpack_from('<7f',data,pos+8)
+    x,y,z,w,tx,ty,tz=struct.unpack_from('<7f',data,pos+len(name))
     local=np.array([[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w),tx],
                     [2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w),ty],
                     [2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y),tz],
                     [0,0,0,1]],dtype='f4')
-    return Skeleton(data).matrices('keypad')[bone,0]@local
+    return Skeleton(data).matrices(clip)[bone,0]@local

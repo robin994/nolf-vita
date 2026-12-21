@@ -14,15 +14,15 @@ static constexpr auto saveDir="ux0:data/NOLF10001/";
 static bool restoring;
 #endif
 static_assert(levelCount==campaign::Catalog::size);
-static Mesh cast[20];
-static SharedTexture look[20][2];
+static Mesh cast[21];
+static SharedTexture look[21][2];
 static bool available,active,explore;
 static GLuint atlas;
 static unsigned char widths[128];
 static SharedTexture scope;
 static bool assist,paused,scopeToggle;
 static mission::client::Controls controls;
-static std::vector<short> samples[8];
+static std::vector<short> samples[9];
 static std::atomic<int> decoderVolume{0};
 static std::atomic<int> voiceRequest{-1};
 static std::atomic<bool> quiet{false};
@@ -71,13 +71,13 @@ struct Clip {
     std::vector<unsigned> times;
     std::vector<float> positions;
 };
-static Clip clips[20][3];
-static unsigned vertices[20];
+static Clip clips[21][3];
+static unsigned vertices[21];
 static bool load_poses(FILE* f){
     char magic[4];
-    if(!fread(magic,4,1,f)||memcmp(magic,"ABC6",4))return false;
-    size_t budget=20*1024*1024;
-    for(int id=0;id<20;id++){
+    if(!fread(magic,4,1,f)||memcmp(magic,"ABC7",4))return false;
+    size_t budget=24*1024*1024;
+    for(int id=0;id<21;id++){
         unsigned n;
         if(!fread(&n,4,1,f)||n!=vertices[id])return false;
         for(auto& clip:clips[id]){
@@ -120,7 +120,7 @@ static bool meshes(FILE* f){
         unsigned count=m.count[0]+m.count[1];
         if(fread(m.vertices,24,n,f)!=n||fread(m.indices,2,count,f)!=count)return false;
         for(unsigned j=0;j<count;j++)if(m.indices[j]>=n)return false;
-        for(int k=0;k<(slot>=18?1:2);++k){
+        for(int k=0;k<(slot>=19?1:2);++k){
             auto& skin=look[slot][k];
             unsigned bytes;
             if(!fread(&bytes,4,1,f))return false;
@@ -174,8 +174,8 @@ static void init(){
         else {level=catalog.scenes[0].level;saves.read(saveDir);}
     }
 #endif
-    const char* guns[]={"P38","DRAGUNOV","S&W","DELISLE","SUNGLASSES","LIGHTER","WELDER","CODEDEC"};
-    for(int i=0;i<8;i++){
+    const char* guns[]={"P38","DRAGUNOV","S&W","DELISLE","SUNGLASSES","LIGHTER","WELDER","CODEDEC","CAMERADIS"};
+    for(int i=0;i<9;i++){
         char path[80];
         snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.pcm",guns[i]);
         f=fopen(path,"rb");
@@ -391,7 +391,7 @@ static void draw(){
         glPushMatrix();glTranslatef(a.pos.x,a.pos.y,a.pos.z);
         glRotatef(a.yaw*57.29578f,0,1,0);drawMesh(a.model);
         if(a.hostile()){
-            int held=a.model==0?18:19;
+            int held=a.model==0?19:20;
             pose(held,motion,clock);drawMesh(held);
         }
         glPopMatrix();
@@ -419,7 +419,7 @@ static void draw(){
         if(gadget){
             // First-person Pos values from GOTY WEAPONS.TXT.
             static constexpr float offsets[][3]={{.4f,-.8f,1.9f},{.3f,-.5f,1.9f},{.3f,-.8f,1.8f},
-                {.4f,-.7f,1.8f},{.3f,-1.f,1.9f},{.3f,-1.f,1.9f}};
+                {.4f,-.7f,1.8f},{.3f,-1.f,1.9f},{.3f,-1.f,1.9f},{.3f,-.9f,2.2f}};
             unsigned index=unsigned(s.gadget)-1;
             weapon=12+index;
             auto p=offsets[index];

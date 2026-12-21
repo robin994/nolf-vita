@@ -37,7 +37,7 @@ struct Actor {
     int doorState=0;
     bool hostile() const {return model==0 || model==3;}
 };
-enum class Gadget { None, Barrette, Coin, Powder, Lighter, Decoder, SpaceDecoder };
+enum class Gadget { None, Barrette, Coin, Powder, Lighter, Decoder, SpaceDecoder, Disabler };
 struct Session {
     std::vector<SecurityCamera> cameras;
     Gadget gadget=Gadget::None;
@@ -63,6 +63,7 @@ struct Session {
     unsigned selection=0;
     unsigned hiddenProps=0;
     bool lockpick=false,coin=false,powder=false,poison=false;
+    unsigned disablers=0;
     bool lighter=false,welder=false,decoder=false,spaceDecoder=false;
     unsigned deciphering=0;
     int deviceSound=-1,decoderVolume=0;

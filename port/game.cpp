@@ -408,6 +408,7 @@ void dispatch(const string& n,const string& m){
             s.weapons=0;s.reload=s.cooldown=s.recoil=0;
             for(int i=0;i<4;i++)s.ammo[i]=s.reserve[i]=0;
             s.lockpick=s.poison=s.coin=s.powder=s.sunglasses=s.cameraActive=false;
+            s.disablers=0;
             s.lighter=s.welder=s.decoder=s.spaceDecoder=false;
             s.equip(Gadget::None);
         }
@@ -419,6 +420,7 @@ void dispatch(const string& n,const string& m){
                 if(s.weapons&(1u<<id)){s.gun=id;s.reload=0;s.equip(Gadget::None);}
             }
         }
+        if(m=="acquireweapon camera disabler")s.disablers=5;
         if(m=="acquireweapon lighter")s.lighter=true;
         if(m=="acquireweapon code breaker" || m=="acquireweapon space code breaker"){
             s.decoder=true;s.spaceDecoder=m=="acquireweapon space code breaker";
@@ -536,7 +538,24 @@ void phase(int next){
     }else {activate("foundruinstrigger");target="trigger0";}
     drain();
 }
-void interact(bool use){
+SecurityCamera* cameraHit(Point p,Point dir,float& best){
+    SecurityCamera* hit=nullptr;
+    for(auto& c:s.cameras){
+        // SecurityCam and SecurityCamBroke share the same ABC user dimensions.
+        walk::Leaf box{};
+        auto q=c.pos;
+        box.data.solid=true;
+        box.data.box={{q.x-16,q.y-6,q.z-16},{q.x+16,q.y+6,q.z+16}};
+        Point end{p.x+best*dir.x,p.y+best*dir.y,p.z+best*dir.z};
+        float fraction;
+        if(!box.intersects(p,end,&fraction))continue;
+        float stop=std::max(0.f,fraction*best-.5f);
+        if(!world->visible(p,{p.x+dir.x*stop,p.y+dir.y*stop,p.z+dir.z*stop}))continue;
+        best*=fraction;hit=&c;
+    }
+    return hit;
+}
+void interact(bool use,float pitch){
     s.marked=false;s.hint="";
     if(s.scene>4){
         Object* closest=nullptr;
@@ -557,6 +576,10 @@ void interact(bool use){
                 else if(item=="code breaker" || item=="space code breaker"){
                     if(s.decoder)continue;
                     s.decoder=true;s.spaceDecoder=item=="space code breaker";
+                }
+                else if(item=="camera disabler"){
+                    if(s.disablers>=5)continue;
+                    ++s.disablers;
                 }
                 else if(item=="coin")s.coin=true;
                 else if(item=="decay powder")s.powder=true;
@@ -603,6 +626,20 @@ void interact(bool use){
                        fabsf(cam[2]-p.z)<=o.dims.z+12;
             if(touch && !o.inside)fireObject(o);
             o.inside=touch;
+        }
+        Point aim{sinf(cam[3])*cosf(pitch),sinf(pitch),cosf(cam[3])*cosf(pitch)};
+        float reach=closest?best:100;
+        auto camera=cameraHit(eye(),aim,reach);
+        if(camera && !camera->disabled && !camera->broken() && s.disablers && !s.cameraActive){
+            s.hint="X  Disable camera";
+            if(use && s.pickCooldown<=0){
+                camera->message("gadget 14");
+                --s.disablers;
+                s.equip(Gadget::Disabler,1);
+                s.pickCooldown=2.475f;
+                s.deviceSound=8;
+            }
+            return;
         }
         if(closest){
             s.hint=closest->flags&1?"Locked":"X  Use";
@@ -693,6 +730,7 @@ void shoot(float pitch){
             if(world->visible(p,q)){candidate=&a;best=t;}
         }
     }
+    auto camera=cameraHit(p,dir,best);
     Object* targetHit=nullptr;
     if(s.scene==52)for(auto& o:objects)if(o.running && !o.hit && o.targetModel){
         Point end{p.x+best*dir.x,p.y+best*dir.y,p.z+best*dir.z};
@@ -705,6 +743,13 @@ void shoot(float pitch){
     if(targetHit){
         targetHit->hit=true;++s.rangeHits;
         fireObject(*targetHit);
+        return;
+    }
+    if(camera){
+        if(camera->destroy()){
+            if(!camera->damageCommand.empty())script::run(camera->damageCommand.c_str());
+            if(!camera->deathCommand.empty())script::run(camera->deathCommand.c_str());
+        }
         return;
     }
     auto hit=client::resolve(s.actors,candidate);
@@ -989,7 +1034,7 @@ static Checkpoint capture(){
     Checkpoint c;
     c.scene=s.scene;c.health=s.health;c.gun=s.gun;c.weapons=s.weapons;
     c.items=s.lockpick|(s.coin<<1)|(s.powder<<2)|(s.poison<<3)|(s.sunglasses<<4)|
-            (s.lighter<<5)|(s.welder<<6)|(s.decoder<<7)|(s.spaceDecoder<<8)|512u;
+            (s.lighter<<5)|(s.welder<<6)|(s.decoder<<7)|(s.spaceDecoder<<8)|512u|(s.disablers<<10)|8192u;
     c.kills=s.kills;c.intel=s.intelCount;
     for(int i=0;i<4;i++){c.ammo[i]=s.ammo[i];c.reserve[i]=s.reserve[i];}
     c.goals=script::goals();
@@ -1011,13 +1056,18 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
     }
     s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && magic[3]!='A' && magic[3]!='B' && magic[3]!='C' && magic[3]!='D'))return false;
+    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && magic[3]!='A' && magic[3]!='B' && magic[3]!='C' && magic[3]!='D' && magic[3]!='E'))return false;
     unsigned gunCount=magic[3]>='6'?4:2;
     if(fread(guns,sizeof(Gun),gunCount,f)!=gunCount)return false;
     unsigned intelSlots=0;
     if(magic[3]>='C'){
         unsigned char arms,tools;
         if(!fread(&arms,1,1,f) || arms>15 || !fread(&tools,1,1,f) || (magic[3]=='C' && tools>31))return false;
+        if(magic[3]=='E'){
+            unsigned char charges;
+            if(!fread(&charges,1,1,f) || charges>5)return false;
+            s.disablers=charges;
+        }
         s.weapons=arms;s.gun=0;
         while(arms && !(arms&(1u<<s.gun)))++s.gun;
         s.lockpick=tools&1;s.coin=tools&2;s.powder=tools&4;
@@ -1056,6 +1106,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
         s.lockpick=incoming.items&1;s.coin=incoming.items&2;s.powder=incoming.items&4;
         s.poison=incoming.items&8;s.sunglasses=incoming.items&16;
         // Older checkpoints have no tool fields. Keep the chapter defaults.
+        if(incoming.items&8192)s.disablers=(incoming.items>>10)&7;
         if(incoming.items&512){
             s.lighter=incoming.items&32;s.welder=incoming.items&64;
             s.decoder=incoming.items&128;s.spaceDecoder=incoming.items&256;
@@ -1098,11 +1149,17 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
             auto& camera=s.cameras.emplace_back();
             if(!camera.configure(h.yaw,values))return false;
             camera.name=h.name;camera.pos=h.pos;
+            if(magic[3]=='E'){
+                unsigned char damage;
+                if(!fread(&damage,1,1,f) || damage>1 || !readText(f,camera.damageCommand) ||
+                   !readText(f,camera.deathCommand))return false;
+                camera.destructible=damage;
+            }
             if(h.count && !readText(f,camera.command))return false;
             continue;
         }
         bool lock=!strcmp(h.type,"Lock"),pad=!strcmp(h.type,"KeyPad");
-        if(magic[3]=='D' && (lock || pad || !strcmp(h.type,"WeaponItem"))){
+        if(magic[3]>='D' && (lock || pad || !strcmp(h.type,"WeaponItem"))){
             unsigned char slot;
             if(!fread(&slot,1,1,f))return false;
             if(slot!=255){
@@ -1112,12 +1169,12 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
                 if(pad || (o.flags&4))s.hiddenProps|=o.deviceBit;
             }else if(lock || (pad && h.count))return false;
         }
-        if(lock || (pad && magic[3]=='D')){
+        if(lock || (pad && magic[3]>='D')){
             if(scene==52 && lock){o.tool=PickAmmo;o.deviceBit=propBit(h.name);}
             if(magic[3]>='C'){
                 unsigned char kind,remove=1;
                 if(!fread(&kind,1,1,f))return false;
-                if(lock && magic[3]=='D' && (!fread(&remove,1,1,f) || remove>1))return false;
+                if(lock && magic[3]>='D' && (!fread(&remove,1,1,f) || remove>1))return false;
                 o.removeOnUnlock=remove;
                 if(!fread(&o.pickMin,4,1,f) || !fread(&o.pickMax,4,1,f) ||
                    !(o.pickMin>=0 && o.pickMin<=o.pickMax && o.pickMax<=10000))return false;
@@ -1296,6 +1353,7 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
         drain();
         s.pickCooldown-=dt;
         updateKeypads(dt);drain();
+        if(s.gadget==Gadget::Disabler && s.pickCooldown<=0)s.equip(Gadget::None);
         if((s.gadget==Gadget::Decoder || s.gadget==Gadget::SpaceDecoder) &&
            !s.decoder && s.pickCooldown<=0)s.equip(Gadget::None);
         if(!s.choices.empty()){
@@ -1403,7 +1461,7 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
     }
     drain();
     s.deviceSound=-1;
-    interact(use);
+    interact(use,pitch);
     if(s.deviceSound>=0)sound=s.deviceSound;
     if(!s.exit && !*s.hint){
         if(auto d=world->nearDoor(player)){

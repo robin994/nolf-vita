@@ -1,0 +1,33 @@
+00.18 · Camera Disabler e danni
+
+Croce usa una carica se il mirino interseca il volume della telecamera
+entro 100 unità senza ostacoli. Per il Camera Disabler il client usa il
+tempo di riutilizzo PC di 2475 ms, la posa in prima persona e il suono
+Cam_dis/activate.wav. Il modello applicato segue il socket Disabler della
+prima posa cam2xport. L'animazione DownUp sul supporto rimane da integrare.
+Il comando contestuale è un adattamento Vita. La selezione manuale
+dell'intero inventario PC rimane da completare.
+
+La dotazione iniziale di M09 comprende cinque cariche. La raccolta in T08S01
+ne assegna una. I salvataggi di ingresso riportano le cariche residue.
+I salvataggi precedenti conservano la dotazione iniziale del capitolo.
+
+I DAT GOTY descrivono 118 telecamere distruttibili con un punto vita e
+nessuna armatura. Due sono protette, in T02S01 e T08S01. Il tiro interseca
+il volume ABC (semidimensioni 16, 6, 16) e considera ostacoli e bersagli
+più vicini. Un colpo letale invia i comandi Damage e Death e sostituisce
+il modello con SecurityCamBroke. Nessuna riattivazione con reset.
+I messaggi dipendono dagli script del livello. Gli effetti, le luci e
+la resa visiva rispetto al PC restano da verificare o completare.
+
+Verifiche
+Il test host statico su T08S01 verifica il passaggio da zero a una carica
+e lo sblocco di TrainingDoor6 dopo la raccolta. Un mondo sintetico verifica
+mira, portata, occlusione, consumo, suono richiesto, immunità, distruzione
+e invio singolo dei comandi. I controlli sui dati verificano i 360 gruppi
+grafici delle telecamere in 22 scene, 21 modelli e 63 clip del client.
+Vita3K ha caricato 61 scene uniche con loaded=1, active=1 e gl=0.
+Verificati eboot.bin e 3010 file dati nel profilo isolato. ATTRIBUTE2=12,
+PROFILE e NOLF_VERIFY disattivati. Tour disattivato. Nel log restano
+1596 messaggi Unhandled EXC_BAD_ACCESS. Nessuna prova manuale, profilazione
+o verifica del completamento dell'intera campagna.

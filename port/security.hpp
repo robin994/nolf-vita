@@ -8,7 +8,14 @@ struct SecurityCamera {
                 eStateDetected,eStateDestroyed,eStateFocusing,eStateOff};
     enum Detection {DS_CLEAR,DS_FOCUSING,DS_DETECTED};
     State m_eState=eStateTurningTo2,previous=eStateTurningTo2;
-    std::string name,command;
+    std::string name,command,damageCommand,deathCommand;
+    bool destructible=false;
+    bool broken()const{return m_eState==eStateDestroyed;}
+    bool destroy(){
+        if(!destructible || broken())return false;
+        m_eState=eStateDestroyed;
+        return true;
+    }
     walk::Point pos{};
     float baseYaw,pitch,range,threshold;
     float m_fYaw,m_fYawSpeed,m_fYaw1,m_fYaw2,m_fYaw1PauseTime,m_fYaw2PauseTime,m_fYawPauseTimer=0;
@@ -44,6 +51,7 @@ struct SecurityCamera {
         reset();return true;
     }
     void message(const std::string& msg){
+        if(broken())return;
         if(msg=="off")m_eState=eStateOff;
         if(msg=="reset")reset();
         if(msg=="tripped")tripped=true;

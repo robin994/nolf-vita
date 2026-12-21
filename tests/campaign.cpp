@@ -63,7 +63,7 @@ static void checkpoint_tests(const std::string& dir,walk::Collision& map){
     assert(s.sunglasses && s.lockpick && s.coin);
     assert(std::any_of(s.actors.begin(),s.actors.end(),[](auto& a){return a.hearsCoin;}));
     s.health=37;s.weapons=11;s.gun=3;s.ammo[3]=2;s.reserve[3]=7;
-    s.lighter=false;s.welder=s.decoder=s.spaceDecoder=true;
+    s.disablers=3;s.lighter=false;s.welder=s.decoder=s.spaceDecoder=true;
     s.kills=4;s.intelCount=2;s.lockpick=s.coin=s.sunglasses=true;
     s.flashlight=s.cameraActive=true;s.reload=1;s.collected=7;
     script::objective("completed",5030);
@@ -71,7 +71,7 @@ static void checkpoint_tests(const std::string& dir,walk::Collision& map){
     auto verify=[&]{
         assert(s.scene==7 && s.health==37 && s.weapons==11 && s.gun==3);
         assert(s.ammo[3]==2 && s.reserve[3]==7 && s.kills==4 && s.intelCount==2);
-        assert(!s.lighter && s.welder && s.decoder && s.spaceDecoder);
+        assert(s.disablers==3 && !s.lighter && s.welder && s.decoder && s.spaceDecoder);
         assert(s.lockpick && s.coin && s.sunglasses && !s.flashlight && !s.cameraActive);
         assert(!s.reload && !s.collected && !s.failed && !s.exit);
         assert(script::done(5030) && script::has(5999));
@@ -153,10 +153,11 @@ static void device_actions(const std::string& dir,walk::Collision& map){
     rewind(f);
     assert(map.load(f));fclose(f);
     navigation::load(nullptr,map);
-    unsigned char header[118];
+    unsigned char header[119];
     f=fopen((dir+"M10S01.evt").c_str(),"rb");
     assert(f && fread(header,sizeof header,1,f));fclose(f);
-    assert(!memcmp(header,"EVTD",4));
+    assert(!memcmp(header,"EVTE",4));
+    float camera[]={0,45,0,0};
     for(unsigned tool:{15,22,27}){
         f=tmpfile();
         assert(f);
@@ -174,7 +175,6 @@ static void device_actions(const std::string& dir,walk::Collision& map){
         put((unsigned short)command.size());
         assert(fwrite(command.data(),command.size(),1,f));
         rewind(f);
-        float camera[]={0,45,0,0};
         assert(mission::begin(f,32,map,camera));
         fclose(f);
         auto& s=mission::s;
@@ -202,6 +202,37 @@ static void device_actions(const std::string& dir,walk::Collision& map){
             tick(false);assert(script::has(5999));
         }
     }
+    // A stationary client faces a single camera in the flat test world.
+    auto& s=mission::s;
+    auto& c=s.cameras.emplace_back();
+    float settings[]={0,0,0,0,0,0,0,0};
+    assert(c.configure(0,settings));
+    auto p=mission::eye();
+    c.pos={p.x,p.y,p.z+130};
+    s.pickCooldown=0;s.disablers=2;
+    auto use=[](float pitch){return mission::frame(.05f,pitch,false,false,false,true);};
+    assert(use(0)!=8 && !c.disabled);
+    c.pos.z=p.z+60;
+    assert(use(.5f)!=8 && !c.disabled);
+    walk::Leaf wall{};
+    wall.data.solid=true;wall.data.box={{-30,0,25},{30,120,28}};
+    map.doors.push_back(wall);
+    assert(use(0)!=8 && !c.disabled);
+    map.doors.pop_back();
+    assert(use(0)==8 && c.disabled && s.disablers==1 && s.gadget==mission::Gadget::Disabler);
+    assert(use(0)!=8 && s.disablers==1);
+    c.damageCommand="msg player (objective add 5997)";
+    c.deathCommand="msg player (objective add 5998)";
+    s.equip(mission::Gadget::None);
+    s.weapons=1;s.gun=0;s.ammo[0]=3;
+    auto fire=[](){mission::s.cooldown=0;return mission::frame(.05f,0,true,false,false,false);};
+    assert(fire()==0 && !c.broken() && !script::has(5998));
+    c.destructible=true;
+    assert(fire()==0 && c.broken() && script::has(5997) && script::has(5998));
+    c.message("reset");
+    script::objective("remove",5998);
+    assert(fire()==0 && c.broken() && !script::has(5998));
+    fprintf(stderr,"Camera disabler, occlusion and damage commands verified\n");
     fprintf(stderr,"Use actions for decoder, lighter and welder verified\n");
 }
 int main(){
@@ -259,6 +290,11 @@ int main(){
         }
         fclose(f);
         auto& s=mission::s;
+        if(path.find("M09S0")!=std::string::npos)assert(s.disablers==5);
+        for(auto& c:s.cameras){
+            bool protectedCamera=path.find("T08S01")!=std::string::npos || path.find("T02S01")!=std::string::npos;
+            assert(c.destructible!=protectedCamera);
+        }
         // Copies exercise server AI independently. No player or campaign
         // progress is simulated by these isolated route tests.
         for(auto a:s.actors)if(a.patrol.nodes.size()>=2){
@@ -756,6 +792,19 @@ int main(){
             assert(s.hiddenProps==hidden);
             script::receive("paper1","gadget 22");dialogueFrame();
             assert(s.hiddenProps!=hidden);
+        }
+        if(path.find("T08S01")!=std::string::npos){
+            // Isolated stationary view at the pickup, separate from the campaign run.
+            float bench[]={1600,-40,120,0};
+            f=fopen((path+".evt").c_str(),"rb");
+            assert(f && mission::begin(f,row.level+1,map,bench));
+            fclose(f);
+            auto door=std::find_if(map.doors.begin(),map.doors.end(),[](auto& d){return !strcmp(d.data.name,"trainingdoor6");});
+            assert(door!=map.doors.end() && door->data.locked && !s.disablers);
+            if(mission::inCinema())dialogueFrame(true);
+            dialogueFrame();dialogueFrame();
+            fprintf(stderr,"T08S01 pickup charges=%u locked=%d\n",s.disablers,door->data.locked);
+            assert(s.disablers==1 && !door->data.locked);
         }
         if(path.find("M05S02")!=std::string::npos){
             // Server messages only. The level camera remains under script control.
