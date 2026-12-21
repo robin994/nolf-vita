@@ -1,0 +1,40 @@
+00.24 · Posizione e orientamento dei personaggi
+
+Le 57 scene EVTK conservano il flag MoveToFloor dei TeleportPoint. Le
+quattro scene M01 mantengono il proprio formato e la regia dedicata.
+CAI::HandleTeleport e CAIHuman::HandleTeleport sono estratti dai sorgenti
+PC e compilati con adattatori locali per la posizione e la rotazione.
+Il destinatario deve essere un attore vivo già creato dal server locale.
+Sono accettati punti nominati e vettori espliciti. Un nome assente o un
+oggetto della classe sbagliata non cambia la posizione. Per i sommozzatori
+si mantiene la quota subacquea. Per gli altri personaggi con MoveToFloor
+si cerca la superficie più alta nel segmento verticale di UpdateMovement.
+Il centro del personaggio è ancora approssimato a 45 unità dai piedi.
+
+FACEOBJECT, FACEPOS, FACEDIR e FACETARGET usano i tempi di CAI::FacePos
+e l'interpolazione di CAIHuman. L'orientamento è limitato all'asse verticale.
+Un personaggio in movimento o in combattimento può essere riorientato
+dalla sua strategia. Non tutte le classi di personaggi sono istanziate e
+le strategie AttackFromVantage e AttackFromCover restano incomplete.
+
+Prove
+Il test host invia TRIGGER ad alert2 in M05S03. Un riferimento inesistente
+lascia stairboy fermo. Il ritardo di 0,25 secondi precede lo spostamento a
+sbTP, la riattivazione dei sensi e il comando TargetPlayer. Posizione finale
+(8320, -83, 4352), angolo 1,5795 radianti, coordinate del giocatore invariate.
+La prova controlla anche la rotazione parziale e finale di FACEDIR e
+FACETARGET. In M06S03 AllHell mantiene la quota di frogA a 640.
+Sono prove isolate degli script, senza progressione manuale della campagna.
+
+Il test completo con ASan e UBSan ha rilevato nei messaggi diagnostici
+due errori di CCommandMgr::CheckArgs in M06S03. La conversione ora protegge
+i nomi composti durante entrambe le analisi di ProcessMsg. Dopo la correzione
+sono stati rigenerati M06S03 e M13S04 e ripetuti i test di campagna con
+sanitizer, incluso un destinatario con spazi. Nessun errore di CheckArgs.
+In M06S03 vent sway door è una HingedDoor, mentre banging vent non
+corrisponde a un nome presente nel DAT. Non è stato aggiunto un alias.
+
+Release ATTRIBUTE2=12 con PROFILE e NOLF_VERIFY disattivati. Eseguibile
+e 3014 file aggiornati verificati nel profilo isolato di Vita3K.
+Il tour finale ha caricato 61 scene uniche con loaded=1, active=1 e gl=0.
+Restano 1591 messaggi Unhandled EXC_BAD_ACCESS. Tour disattivato.

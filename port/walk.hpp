@@ -71,6 +71,25 @@ public:
     std::vector<Box> liquids;
     bool hasAIFlags=false;
     struct Body {float vy=0;bool airborne=false,swimming=false;} body;
+    // Vertical segment used by CAIHuman::UpdateMovement for cheap movement.
+    // Query solid geometry only, without shifting the actor laterally.
+    void placeHuman(Point& p,float halfHeight)const{
+        float bottom=p.y-3*halfHeight,top=p.y+halfHeight;
+        float hit=bottom-1;
+        checkColumn(p.x,p.y,p.z,[&](const Triangle& tri){
+            const auto& [a,b,c]=tri;
+            float dx=b.x-a.x,dz=b.z-a.z,ex=c.x-a.x,ez=c.z-a.z;
+            float det=dx*ez-ex*dz;
+            if(fabsf(det)<.01f)return true;
+            float u=((p.x-a.x)*ez-(p.z-a.z)*ex)/det;
+            float v=((p.z-a.z)*dx-(p.x-a.x)*dz)/det;
+            if(u<-.00001f || v<-.00001f || u+v>1.00001f)return true;
+            float h=a.y+u*(b.y-a.y)+v*(c.y-a.y);
+            if(h>=bottom && h<=top)hit=std::max(hit,h);
+            return true;
+        });
+        if(hit>=bottom)p.y=hit+halfHeight;
+    }
     bool supportedBy(const Leaf& d,Point p)const{
         if(!d.data.solid || d.range(p)>90)return false;
         for(auto& m:meshes)if(&doors[m.slot]==&d){

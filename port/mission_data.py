@@ -184,7 +184,7 @@ def logic(index,out):
         data=rez.read(index['WORLDS/'+level+'.DAT'])
         with (out/(level+'.evt')).open('wb') as f:
             guns=weapons(index,generic)
-            f.write(b'EVTJ'+guns[4:]+bytes(loadouts[level]) if generic else guns)
+            f.write(b'EVTK'+guns[4:]+bytes(loadouts[level]) if generic else guns)
             placed=list(objects(data))
             if generic:
                 ai_doors=[o['Name'].lower().encode('latin1') for o in placed
@@ -283,6 +283,9 @@ def logic(index,out):
                         if generic:commands+=('delayid','repeatid','loopid')
                         if v.lower().split(' ')[0] not in commands and not v.lower().startswith('rand'):
                             if not target: continue
+                            # ProcessMsg parses the recipient list a second time.
+                            # A DAT TargetName is a single literal object name.
+                            if generic and ' ' in target:target=f'(({target}))'
                             # A raw trigger message is already addressed. Each
                             # statement must reach the same object. ConParse
                             # treats ';' as a separator even inside parentheses.
@@ -295,6 +298,7 @@ def logic(index,out):
                 f.write(struct.pack('<i',limit))
                 if generic:
                     bits=int(bool(o.get('Locked')))|2*int(bool(o.get('PlayerTriggerable')))|4*int(bool(o.get('Hidden')))
+                    if tag=='TeleportPoint' and o.get('MoveToFloor',True):bits|=8
                     if tag.startswith('AI_BAD_') and o.get('IHEDisturbance')=='Investigate and return':
                         bits|=128
                     if level=='T01S03' and tag.startswith('AI_BAD_'):

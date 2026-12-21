@@ -252,3 +252,16 @@ for name,body in [('timed',timed),('touch',touch),('delay',delay)]:
         .replace('DoTrigger(hObj, LTTRUE)','accepted=true')
         .replace('GetRandom(', 'random.range(').replace('Activate();','due=true;')
         .replace('SetNextUpdate(0.001f);','return;').replace('LTTRUE','true').replace('LTFALSE','false'))
+
+# Original named-point relocation, human floor policy and yaw timing.
+human_ai=(game/'ObjectDLL/AIHuman.cpp').read_text(encoding='latin1')
+teleport=method(ai,'void CAI::HandleTeleport(TeleportPoint*')
+human_teleport=method(human_ai,'void CAIHuman::HandleTeleport(TeleportPoint*')
+(out/'ai_teleport.inc').write_text(teleport.replace('CAI::','')+
+    human_teleport.replace('CAIHuman::HandleTeleport','placeHuman').replace('CAI::',''))
+face=method(ai,'LTBOOL CAI::FacePos(')
+timing=face[face.index('m_fRotationTime ='):face.index('g_pLTServer->GetObjectRotation')]
+human_header=(game/'ObjectDLL/AIHuman.h').read_text(encoding='latin1')
+interp=next(line for line in human_header.splitlines() if 'GetRotationInterpolation(' in line)
+threshold=next(line for line in utils.splitlines() if 'const LTFLOAT c_fFacingThreshhold' in line)
+(out/'ai_turn.inc').write_text(threshold+'\n'+interp+'\nvoid begin(float fDpForward){\n'+timing+'}\n')

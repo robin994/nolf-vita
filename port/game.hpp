@@ -67,6 +67,7 @@ struct Actor {
     Hearing hearing;
     int senseGroup=-1;
     bool reacted=false;
+    struct Turn {float start=0,delta=0,elapsed=0,duration=0;} turn;
     Point bodyPosition()const{return {pos.x,pos.y-36,pos.z};}
     bool hostile() const {return model==0 || model==3 || model==21;}
 };

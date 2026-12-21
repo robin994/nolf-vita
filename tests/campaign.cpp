@@ -165,7 +165,7 @@ static void device_actions(const std::string& dir,walk::Collision& map){
     unsigned char header[173];
     f=fopen((dir+"M10S01.evt").c_str(),"rb");
     assert(f && fread(header,sizeof header,1,f));fclose(f);
-    assert(!memcmp(header,"EVTJ",4));
+    assert(!memcmp(header,"EVTK",4));
     header[169]&=15; // Device fixture excludes the mandatory underwater loadout.
     {
         f=tmpfile();
@@ -178,6 +178,7 @@ static void device_actions(const std::string& dir,walk::Collision& map){
         put((unsigned short)0);
         for(unsigned j=0;j<3;j++){
             char name[48]="timer0",type[40]="Trigger";
+            if(!j)strcpy(name,"timer0 with spaces");
             name[5]+=j;
             assert(fwrite(name,sizeof name,1,f) && fwrite(type,sizeof type,1,f));
             put(walk::Point{});put(0.f);put(1u);put(1u);
@@ -189,8 +190,8 @@ static void device_actions(const std::string& dir,walk::Collision& map){
         float view[]={0,45,0,0};
         assert(mission::begin(f,32,map,view));fclose(f);
         auto tick=[](){mission::frame(.125f,0,false,false,false,false);};
-        script::receive("timer0","trigger");script::receive("timer1","trigger");tick();
-        script::receive("timer0","trigger");script::receive("timer1","remove");tick();
+        script::run("msg ((timer0 with spaces)) trigger");script::receive("timer1","trigger");tick();
+        script::run("msg ((timer0 with spaces)) trigger");script::receive("timer1","remove");tick();
         assert(!script::has(5980) && !script::has(5981));
         tick();assert(script::has(5980) && !script::has(5981));
         tick();assert(!script::has(5982));
@@ -630,6 +631,29 @@ int main(){
             assert(fabsf(camera[0]-800)<33 && fabsf(camera[2]+1664)<33);
         }
         if(active)for(int i=0;i<60;i++)mission::simulate(map,camera,1.f/60,{0,0,camera[3]});
+        if(path.find("M05S03")!=std::string::npos){
+            auto guard=std::find_if(s.actors.begin(),s.actors.end(),[](auto& a){return a.name=="stairboy";});
+            assert(guard!=s.actors.end() && guard->pos.x==4800 && !guard->senses);
+            auto tick=[](){mission::frame(.125f,0,false,false,false,false);};
+            float x=camera[0],y=camera[1],z=camera[2];
+            script::receive("stairboy","teleport missing_point");tick();
+            assert(guard->pos.x==4800 && guard->pos.z==3200);
+            script::receive("alert2","trigger");tick();tick();
+            assert(guard->pos.x==4800 && !guard->senses);
+            tick();
+            fprintf(stderr,"M05S03 stairboy at %.2f %.2f %.2f yaw %.4f\n",guard->pos.x,guard->pos.y,guard->pos.z,guard->yaw);
+            assert(guard->pos.x==8320 && fabsf(guard->pos.y+83)<.001f && guard->pos.z==4352 && guard->senses && guard->target=="player");
+            assert(fabsf(guard->yaw-1.579523f)<.001f);
+            assert(camera[0]==x && camera[1]==y && camera[2]==z);
+            script::receive("stairboy","senses 0");
+            script::receive("stairboy","facedir 0,1,1");tick();
+            assert(guard->yaw>0 && guard->yaw<1);
+            tick();tick();assert(fabsf(guard->yaw)<.001f);
+            script::receive("stairboy","facetarget");
+            for(int j=0;j<5;j++)tick();
+            float expected=atan2f(x-guard->pos.x,z-guard->pos.z);
+            assert(cosf(expected-guard->yaw)>.99999f);
+        }
         if(path.find("M06S03")!=std::string::npos){
             assert(map.body.swimming && s.scuba && s.air==100 && s.actors.size()==10);
             for(auto& a:s.actors)assert(a.model==21 && !a.senses);

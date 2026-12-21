@@ -351,6 +351,7 @@ void acquire(int id){
     }
 }
 #include "gadget_runtime.inc"
+#include "actor_commands.inc"
 void dispatch(const string& n,const string& m){
     for(auto& camera:s.cameras)if(camera.name==n)camera.message(m);
     for(auto& o:objects)if(n==o.h.name && (!strcmp(o.h.type,"Group") || !strcmp(o.h.type,"AIGroup"))){
@@ -497,13 +498,8 @@ void dispatch(const string& n,const string& m){
         if(o && (starts(n,"cleaner") || starts(n,"senemy") || starts(n,"hostage") || starts(n,"charge")))
             add(n,o->h.pos,starts(n,"hostage")?6:3);
     }else if(auto a=actor(n)){
-        if(starts(m,"teleport ") && a->model==21){
-            auto point=findObj(m.substr(9));
-            if(point && !strcmp(point->h.type,"TeleportPoint")){
-                a->pos=a->goal=point->h.pos;a->yaw=point->h.yaw;
-                a->path.clear();a->pursuit.clear();a->search=0;a->visionCheck=0;
-            }
-        }
+        if(starts(m,"teleport ")){relocate(*a,m.substr(9));return;}
+        if(starts(m,"face") && faceCommand(*a,m))return;
         if(starts(m,"patrol "))patrolCommand(*a,m);
         if(m=="idle")a->patrol={};
         auto dest=m.find("dest=");
@@ -953,6 +949,7 @@ void tossCoin(float pitch){
 }
 #include "body_runtime.inc"
 void think(Actor& a,float dt){
+    updateFacing(a,dt);
     a.patrol.moving=false;
     if(a.investigate>0 && (a.investigate-=dt)<=0){
         a.investigate=0;a.goal=a.home;
@@ -1134,7 +1131,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
     }
     s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && (magic[3]<'A' || magic[3]>'J')))return false;
+    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && (magic[3]<'A' || magic[3]>'K')))return false;
     unsigned gunCount=magic[3]>='I'?5:magic[3]>='6'?4:2;
     if(fread(guns,sizeof(Gun),gunCount,f)!=gunCount)return false;
     if(magic[3]>='H')for(unsigned j=0;j<gunCount;j++){
@@ -1228,6 +1225,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
         if(magic[3]>='3' && !fread(&o.trigger.m_nNumActivations,4,1,f))return false;
         if(magic[3]>='4'){
             unsigned allowed=!strcmp(h.type,"CinematicTrigger")?127u:7u;
+            if(magic[3]>='K' && !strcmp(h.type,"TeleportPoint"))allowed|=8;
             if(starts(h.type,"AI_BAD_")){
                 if(scene==52 && magic[3]>='6')allowed=511;
                 else if(magic[3]>='C')allowed|=Investigate;
