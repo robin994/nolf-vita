@@ -5,7 +5,7 @@ static FILE* tape;
 static unsigned count;
 static bool complete,stopped;
 static void report(const char* event){
-    FILE* log=fopen("ux0:data/NOLF10001/verify.log",!level && !count?"w":"a");
+    FILE* log=fopen("ux0:data/NOLF10001/verify.log",(!level || level==49) && !count?"w":"a");
     if(!log)return;
     const auto& s=mission::s;
     fprintf(log,"%s %s actions=%u pos=%.1f,%.1f,%.1f phase=%d goal=%d health=%d kills=%d disarmed=%d rescued=%d searches=%d routes=%d exit=%d failed=%d gl=%x\n",
@@ -16,7 +16,8 @@ static void run(){
     if(stopped)return;
     if(!tape){
         char file[80];
-        snprintf(file,sizeof(file),"ux0:data/NOLF10001/m01-%u.inputs",level+1);
+        if(level>=49)snprintf(file,sizeof(file),"ux0:data/NOLF10001/t01-%u.inputs",level-48);
+        else snprintf(file,sizeof(file),"ux0:data/NOLF10001/m01-%u.inputs",level+1);
         tape=fopen(file,"rb");count=0;complete=false;
         report("begin");
         if(!tape || !play::active){stopped=true;report("load-error");return;}
@@ -25,7 +26,7 @@ static void run(){
     if(fread(&a,sizeof(a),1,tape)!=1){
         fclose(tape);tape=nullptr;
         complete=mission::s.exit && !mission::s.failed;
-        stopped=!complete || level==3;
+        stopped=!complete || level==3 || level==50;
         report(complete?"passed":"unexpected-end");return;
     }
     ++count;

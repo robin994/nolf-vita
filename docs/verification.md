@@ -21,3 +21,11 @@ La prova copre il codice ARM e la continuità del caricamento. Gli input sono a 
 Nel profilo SDL usato per la 00.06, WASD controlla il movimento e IJKL la visuale. X corrisponde a Croce, E a R, Q a L, Z a Quadrato, V a Triangolo e C a Cerchio. In missione la freccia su cambia lo zoom fisso e quella giù sospende o riprende la simulazione. La freccia sinistra controlla l’immersione. Per il test senza aiuti lasciare disattivati gli indicatori della freccia destra e non passare all’esploratore.
 
 Durante la difesa iniziale verificare che i cavi lascino visibili il balcone e il tetto, anche nel mirino. Il messaggio “Proceed to apartment 12 and await further orders” conferma il passaggio al successivo obiettivo. Verificare anche la quota dei piedi di Munroe sulla strada. Il test host verifica i punti del percorso e non può confermare da solo la posa renderizzata.
+
+## Introduzione e briefing nella 00.08
+
+Il test host genera anche build/t01-1.inputs e build/t01-2.inputs. Per verificarli copiare entrambi accanto a campaign.bin, creare intro.flag nella stessa directory del profilo isolato e avviare la build verify. Rimuovere intro.flag prima di verificare il Marocco. Il controllo seguente richiede le due uscite, il cambio di obiettivo dopo il briefing e la discesa in ascensore.
+
+```sh
+python3 -B tests/check_replay.py --intro percorso/verify.log percorso/vita3k.log build
+```

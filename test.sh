@@ -21,6 +21,10 @@ build/tests/engine
 c++ -std=c++17 -O1 -g -fsanitize=address,undefined -Iport tests/navigation.cpp build/tests/navigation.o -o build/tests/navigation
 build/tests/navigation
 build/tests/mission
+c++ -std=c++17 -O1 -g -fsanitize=address,undefined -Wno-write-strings \
+    -Iport -Ibuild/generated -Iupstream/nolf/src/game/ObjectDLL \
+    build/tests/weapon.o build/tests/doors.o build/tests/physics.o build/tests/navigation.o port/commands.cpp port/game.cpp port/replication.cpp port/local.cpp build/tests/combat.o tests/campaign.cpp -o build/tests/campaign
+build/tests/campaign
 python3 -B tests/assets.py
 c++ -std=c++17 -O1 -g -fsanitize=address,undefined -Iport -Ibuild/generated \
     port/controls.cpp port/replication.cpp port/local.cpp tests/client.cpp -o build/tests/client

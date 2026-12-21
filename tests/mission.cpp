@@ -6,7 +6,9 @@ static walk::Collision map;
 static float camera[4];
 static void start(int n){
     for(auto ext:{"bin","col","evt","nav"}){
-        char path[128];snprintf(path,sizeof(path),"build/data/NOLF10001/M01S0%d.%s",n,ext);
+        char path[128];
+        if(n==51)snprintf(path,sizeof(path),"build/data/NOLF10001/T01S02.%s",ext);
+        else snprintf(path,sizeof(path),"build/data/NOLF10001/M01S0%d.%s",n,ext);
         FILE* f=fopen(path,"rb");assert(f);
         if(*ext=='b'){fseek(f,4,0);assert(fread(camera,4,4,f)==4);}
         if(*ext=='c')assert(map.load(f));
@@ -70,7 +72,7 @@ static std::vector<Point> plan(Point dest,float radius){
     auto planner=std::make_unique<walk::Collision>(map);
     auto& doors=planner->doors;
     doors.erase(std::remove_if(doors.begin(),doors.end(),[](auto& d){
-        return !d.open && strncmp(d.data.name,"table",5);
+        return !(s.scene==51 && d.data.slide.y) && !d.open && strncmp(d.data.name,"table",5);
     }),doors.end());
     while(!q.empty() && nodes.size()<300000){
         int id=q.top().second;q.pop();
@@ -105,6 +107,7 @@ static void travel(Point dest,float radius,int attempts=0){
         for(int i=0;i<30 && distance(pos(),t)>.1;++i){
             auto p=pos();
             tick(std::clamp(t.x-p.x,-4.f,4.f),std::clamp(t.z-p.z,-4.f,4.f));
+            if(inCinema() || s.exit)return;
             if(distance(p,pos())<.01f){
                 auto d=map.nearDoor(pos());
                 printf("blocked %.0f %.0f %.0f %s %s\n",camera[0],camera[1],camera[2],d?d->data.name:"wall",s.hint);
@@ -127,6 +130,30 @@ static void atMark(){
 }
 int main(int argc,char** argv){
     setbuf(stdout,nullptr);
+    if(argc==1 || atoi(argv[1])==51){
+        tape=fopen("build/t01-1.inputs","wb");assert(tape);
+        Action skip{};skip.use=1;
+        assert(fwrite(&skip,sizeof(skip),1,tape)==1);
+        fclose(tape);
+        tape=fopen("build/t01-2.inputs","wb");assert(tape);
+        start(51);
+        assert(inCinema());
+        step(true);
+        assert(script::has(5261));
+        travel({608,64,-820},45);
+        for(int i=0;i<120;i++)step();
+        travel({-1536,64,-672},32);
+        assert(inCinema());
+        step(true);
+        assert(script::done(5261) && s.goal==5264 && !script::has(5263));
+        for(int i=0;i<120;i++)step();
+        travel({1236,-128,96},35);
+        for(int i=0;i<500 && !s.exit;i++)step();
+        assert(s.exit && !s.failed && camera[1]<-700);
+        fclose(tape);tape=nullptr;
+        printf("T01S02 briefing and elevator exit verified\n");
+        if(argc>1)return 0;
+    }
     for(int model:{0,3}){
         Actor guard{};
         guard.model=model;

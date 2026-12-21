@@ -33,8 +33,9 @@ struct Session {
 };
 extern Session s;
 bool attack(Actor&,Point,float,Point&);
-bool begin(FILE*,int,walk::Collision&,float*);
+bool begin(FILE*,int,walk::Collision&,float*,script::Entry entry=script::Entry::Fresh);
 int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use);
 float distance(Point,Point);
 Point eye();
+bool inCinema();
 }

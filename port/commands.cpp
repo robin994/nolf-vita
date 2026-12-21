@@ -53,14 +53,29 @@ static float GetRandom(float a,float b){return choices.range(a,b);}
 namespace script {
 static CCommandMgr mgr;
 static ObjectivesList active,completed;
-void reset(){choices={};mgr.Clear();active.Clear();completed.Clear();}
+static ObjectivesList initialActive,initialCompleted;
+void reset(Entry entry){
+    choices={};
+    mgr.Clear();
+    if(entry==Entry::Fresh){
+        initialActive.Clear();
+        initialCompleted.Clear();
+    }else if(entry==Entry::Continue){
+        initialActive=active;
+        initialCompleted=completed;
+    }
+    active=initialActive;
+    completed=initialCompleted;
+}
 void run(const char* cmd){if (strlen(cmd)<7680) mgr.Process(cmd);}
 void update(float dt){server.delta=dt;mgr.Update();}
 void objective(const char* action,int id){
+    if (!strcasecmp(action,"removeall")){active.Clear();completed.Clear();return;}
     if (!strcasecmp(action,"add")) active.Add(id);
     if (!strcasecmp(action,"completed")) completed.Add(id);
     if (strcasecmp(action,"add")) active.Remove(id);
 }
+int first(){return active.nNumObjectives?active.dwObjectives[0]:0;}
 bool has(int id){int i;return active.Have(id,i);}
 bool done(int id){int i;return completed.Have(id,i);}
 const char* label(int id){

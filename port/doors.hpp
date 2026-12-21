@@ -19,6 +19,13 @@ struct Leaf {
     Point offset{};
     float yaw=0,sign=1;
     bool open=false,notified=false;
+    bool closing=false;
+    bool closedEvent(){
+        if(open){closing=true;return false;}
+        if(!closing || yaw!=0 || fabsf(offset.x)+fabsf(offset.y)+fabsf(offset.z)>.01f)return false;
+        closing=false;
+        return true;
+    }
     bool openedEvent(){
         if(!open){notified=false;return false;}
         if(notified)return false;

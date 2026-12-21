@@ -10,19 +10,19 @@ def fields(f,fmt):
     return struct.unpack('<'+fmt,f.read(struct.calcsize('<'+fmt)))
 
 
-def scene(n):
-    path=root/f'M01S0{n}.lit'
+def scene(path):
+    morocco=path.stem.startswith('M01')
     with path.with_suffix('.col').open('rb') as f:
         triangles,=fields(f,'I')
         f.seek(36*triangles,1)
         tag,doors,water,blockers=fields(f,'4sIII')
-        assert tag==b'DYN2' and doors in range(1,129) and blockers<=triangles
+        assert tag==b'DYN2' and doors in range(int(morocco),129) and blockers<=triangles
         names=[fields(f,'48s124x')[0].rstrip(b'\0') for _ in range(doors)]
         assert len(f.read())==24*water
     rendered=set()
     with path.open('rb') as f:
         magic,count,sky,width,height=fields(f,'4s16x4I')
-        assert magic==b'DAT3' and 0<sky<count<=384
+        assert magic==b'DAT3' and int(morocco)<=sky<count<=512
         assert width in (1024,2048) and height==1024
         f.seek(width*height*4,1)
         foliage=0
@@ -47,9 +47,9 @@ def scene(n):
             else:
                 assert name in ('NOLF.REZ','NOLF2.REZ')
                 assert offset+size<=(root/name).stat().st_size
-        assert not f.read(1) and foliage>0
+        assert not f.read(1) and (not morocco or foliage>0)
         # fireFX is a non-solid effect anchor using only TEX/INVISIBLE.DTX.
-        assert {names[i-1] for i in range(1,doors+1) if i not in rendered}==({b'firefx'} if n==4 else set())
+        if morocco:assert {names[i-1] for i in range(1,doors+1) if i not in rendered}==({b'firefx'} if path.stem=="M01S04" else set())
         print(path.name,count,'materials',sky,'sky',foliage,'cutouts')
 
 
@@ -78,5 +78,7 @@ def cast():
 
 
 if __name__=='__main__':
-    for i in range(1,5):scene(i)
+    paths=sorted(root.glob('???S??.lit'))
+    assert len(paths)==61
+    for path in paths:scene(path)
     cast()

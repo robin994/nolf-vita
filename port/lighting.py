@@ -127,8 +127,9 @@ def convert(idx,level,out):
     faces,xyz=bsp(data,b'PhysicsBSP',info)
     maps=base_maps(data,info)
     width,height,pixels,coords=atlas(maps)
-    sky,sky_xyz=bsp(data,b'SkyBox')
-    center=next(o['Pos'] for o in objects(data) if o.get('SkyObjectName')=='SkyBox')
+    skies=[o for o in objects(data) if o.get('SkyObjectName')]
+    boxes=[o for o in skies if o['SkyObjectName'].lower()=='skybox']
+    if boxes:skies=boxes
     batches={}
     up=((0,0,-1),(0,0,1),(0,1,0),(0,-1,0),(0,-1,0),(0,-1,0))
     def batch(faces,verts,is_sky,door=0,main_world=False):
@@ -165,12 +166,20 @@ def convert(idx,level,out):
                     lu,lv=ox+dot(ld,p)/grid,oy+dot(ld,q)/grid
                     w,h,_=maps[i]
                     if not (-.05<=lu-ox<=w-.95 and -.05<=lv-oy<=h-.95):
-                        raise ValueError((level,i,lu-ox,lv-oy,w,h))
+                        # Keep extended faces inside their atlas region.
+                        lu=max(ox,min(ox+w-1,lu))
+                        lv=max(oy,min(oy+h-1,lv))
                     r=g=b=255
                 if is_sky:pos=delta(pos,center)
                 vertices.append(struct.pack('<3f4B4f',*pos,r,g,b,255,s,t,lu/width,lv/height))
             for j in range(1,len(corners)-1):indices.extend((base,base+j,base+j+1))
-    batch(sky,sky_xyz,True)
+    for sky in skies:
+        try:
+            faces_sky,sky_xyz=bsp(data,sky['SkyObjectName'].encode('latin1'))
+        except KeyError:
+            continue
+        center=sky['Pos']
+        batch(faces_sky,sky_xyz,True)
     sky_count=len(batches)
     batch(faces,xyz,False,main_world=True)
     import dynamics
@@ -200,4 +209,6 @@ def convert(idx,level,out):
 
 if __name__=='__main__':
     idx=rez.assets(Path(sys.argv[1]))
-    for n in range(1,5):convert(idx,'M01S0'+str(n),Path(sys.argv[2]))
+    from campaign import chapters
+    for _,level,_,_ in chapters(idx):
+        convert(idx,level,Path(sys.argv[2]))

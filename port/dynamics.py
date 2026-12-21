@@ -12,7 +12,10 @@ def models(data):
         if tag not in ('HingedDoor','RotatingDoor','Door','Water','Terrain'):continue
         if tag not in ('Water','Terrain') and (not o.get('Visible') or o['Name']=='SkyBox'):continue
         with contextlib.redirect_stdout(io.StringIO()):
-            faces,points=bsp(data,o['Name'].encode('latin1'))
+            try:
+                faces,points=bsp(data,o['Name'].encode('latin1'))
+            except KeyError:
+                continue
         yield o,faces,points
 
 
@@ -35,7 +38,15 @@ def append_collision(data,path):
         elif moving(o):
             yaw=o.get('RotationAngles',(0,0,0))[1]
             direction=[x*o['MoveDist'] for x in o['MoveDir']]
-            doors.append(struct.pack('<48s48s14f5I',o['Name'].lower().encode(),o.get('DoorLink','').lower().encode(),*bounds(points),
+            box=bounds(points)
+            # Hollow lift cabins have a ceiling above the player. Find
+            # the deck spanning the object origin, allowing BSP rounding.
+            if (path.stem,o['Name']) in {('M14S02','Lift1'),('T01S02','mainlift')}:
+                x,y,z=o['Pos']
+                surfaces=[bounds([points[v[0]] for v in c]) for _,c in faces]
+                box[4]=max(hi for left,lo,front,right,hi,back in surfaces
+                           if hi-lo<.001 and hi<=y and left<=x<=right and front<=z<=back)
+            doors.append(struct.pack('<48s48s14f5I',o['Name'].lower().encode(),o.get('DoorLink','').lower().encode(),*box,
                 *o.get('RotationPoint',o['Pos']),*direction,yaw,o['Speed'],int(o['Waveform']),
                 o['Locked'],o.get('Solid',True),o.get('OpenAway',False),o['ActivateTrigger']))
         elif o['class']=='Terrain' or o.get('Solid'):

@@ -30,7 +30,9 @@ objs=(game/'Shared/Objectives.h').read_text()
 (out/'objectives.inc').write_text(objs[objs.index('#define MAX_OBJECTIVES'):objs.index('    inline void Save')]+objs[objs.index('    uint32  dwObjectives'):objs.rindex('#endif')])
 import re
 rc=(game/'ClientRes/ClientRes.rc').read_text(encoding='latin1')
-(out/'labels.inc').write_text(''.join(f'case {id}: return "{text}";\n' for id,text in re.findall(r'IDS_MISSION_OBJ_(50[01]\d)\s+"([^"]+)"',rc)))
+import json
+labels=re.findall(r'(?m)^\s*IDS_MISSION_OBJ_(5\d{3})\s+"(.*)"',rc)
+(out/'labels.inc').write_text(''.join(f'case {id}: return {json.dumps(text.replace(chr(34)*2,chr(34)))};\n' for id,text in labels))
 weapon=(game/'Shared/WeaponMgr.cpp').read_text()
 header=(game/'Shared/WeaponMgr.h').read_text()
 path=header[header.index('struct WeaponPath'):header.index('\n};',header.index('struct WeaponPath'))+3]

@@ -22,6 +22,9 @@ struct Object {
     std::vector<string> cmds;
     unsigned hits=0;
     TriggerCounter trigger;
+    Point dims{};
+    unsigned flags=0;
+    bool inside=false,playing=false,removed=false;
 };
 std::vector<Object> objects;
 std::deque<std::pair<string,string>> queue;
@@ -38,15 +41,18 @@ Object* findObj(const string& name){
     for(auto& o:objects)if(name==o.h.name)return &o;
     return nullptr;
 }
+void fireObject(Object& o){
+    if(o.flags&1)return;
+    ++o.hits;
+    if(!strcmp(o.h.type,"Trigger") || !strcmp(o.h.type,"ExitTrigger")){
+        if(!o.trigger.activate(o.h.required))return;
+    }else if(o.hits<std::max(1u,o.h.required))return;
+    if(s.scene>4 && !strcmp(o.h.type,"ExitTrigger"))s.exit=true;
+    if(s.scene<=4 && starts(o.h.name,"rescue"))++s.rescues;
+    for(auto& cmd:o.cmds)script::run(cmd.c_str());
+}
 void activate(const string& name){
-    for(auto& o:objects)if(name==o.h.name){
-        ++o.hits;
-        if(!strcmp(o.h.type,"Trigger")){
-            if(!o.trigger.activate(o.h.required))continue;
-        }else if(o.hits<std::max(1u,o.h.required))continue;
-        if(starts(name,"rescue"))++s.rescues;
-        for(auto& cmd:o.cmds)script::run(cmd.c_str());
-    }
+    for(auto& o:objects)if(name==o.h.name && strcmp(o.h.type,"DoorClosed"))fireObject(o);
 }
 void place(Point p,float yaw){
     cam[0]=p.x;cam[1]=p.y;cam[2]=p.z;cam[3]=yaw;
@@ -87,20 +93,66 @@ void route(Actor& a,string list){
     std::reverse(a.path.begin(),a.path.end());
     a.goal=a.pos;
 }
+enum CinemaFlags : unsigned { StartOn=8, CanSkip=16, OneTimeOnly=32, CreateCamera=64 };
+void cinemaMessage(Object& o,const string& msg){
+    if(o.removed)return;
+    if(msg=="on"){o.playing=true;return;}
+    if(!o.playing || (msg!="off" && !(msg=="skip" && (o.flags&CanSkip))))return;
+    o.playing=false;
+    o.removed=o.flags&OneTimeOnly;
+    for(auto& cmd:o.cmds)script::run(cmd.c_str());
+}
+Object* currentCinema(){
+    for(auto& o:objects)if(o.playing && (o.flags&CanSkip) && !o.cmds.empty())return &o;
+    return nullptr;
+}
 void dispatch(const string& n,const string& m){
-    world->message(n.c_str(),m.c_str(),{cam[0],cam[1],cam[2]});
+    bool close=false;
+    if(s.scene>4 && m=="trigger"){
+        for(auto& o:objects)if((o.flags&2) && n==o.h.name && !strcmp(o.h.type,"DoorClosed")){
+            for(auto& d:world->doors)if(n==d.data.name && d.open)close=true;
+        }
+    }
+    world->message(n.c_str(),close?"triggerclose":m.c_str(),{cam[0],cam[1],cam[2]});
+    if(s.scene>4 && (m=="on" || m=="off" || m=="skip")){
+        for(auto& o:objects)if(n==o.h.name && !strcmp(o.h.type,"CinematicTrigger"))cinemaMessage(o,m);
+    }
     if(n=="player"){
+        if(m=="objective removeall")script::objective("removeall",0);
         char action[24]; int id;
         if(sscanf(m.c_str(),"objective %23s %d",action,&id)==2)script::objective(action,id);
         if(starts(m,"missionfailed"))s.failed=true;
+        // A PC camera can start in a disconnected staging room. Its own
+        // script names the TeleportPoint where player control resumes.
+        if(s.scene>4 && starts(m,"teleport ")){
+            auto point=findObj(m.substr(9));
+            if(point && !strcmp(point->h.type,"TeleportPoint")){
+                auto p=point->h.pos;
+                float position[]={p.x,p.y,p.z};
+                bool floor=world->spawn(position);
+                if(floor || world->clearColumn(p.x,p.z,p.y)){
+                    std::copy(position,position+3,cam);
+                    cam[3]=point->h.yaw;
+                    world->body={};
+                    world->body.airborne=!floor;
+                    s.grounded=floor;
+                }
+            }
+        }
         // Skip cutscene staging moves after control has been handed to Cate.
         if(starts(m,"teleport ") && !s.phase && !s.time && (s.scene==1 || s.scene==2 || s.scene==3))
             if(auto o=findObj(m.substr(9)))place(o->h.pos,o->h.yaw);
+    }else if(s.scene>4 && (m=="trigger" || m=="lock" || m=="unlock")){
+        for(auto& o:objects)if(n==o.h.name){
+            if(m=="lock")o.flags|=1;
+            else if(m=="unlock")o.flags&=~1u;
+            else if(!strcmp(o.h.type,"Trigger") || !strcmp(o.h.type,"ExitTrigger") || !strcmp(o.h.type,"Switch"))fireObject(o);
+        }
     }else if(n=="exit" && m=="trigger")s.exit=true;
-    else if(m=="trigger" || (m=="on" && n=="cinema8")){
+    else if(m=="trigger" || (s.scene<=4 && m=="on" && n=="cinema8")){
         auto o=findObj(n);
         if(o && (!strcmp(o->h.type,"Trigger") || n=="cinema8"))activate(n);
-    }else if(starts(n,"spawn") && m=="default"){
+    }else if(s.scene<=4 && starts(n,"spawn") && m=="default"){
         auto o=findObj(n);
         if(o && !o->cmds.empty()){
             char name[48];
@@ -109,7 +161,7 @@ void dispatch(const string& n,const string& m){
             if(n=="spawn26")activate("shutter5");
             if(sscanf(o->cmds.front().c_str(),"%*s Name %47[^; ]",name)==1)add(lower(name),o->h.pos,0,true);
         }
-    }else if(starts(m,"teleport ")){
+    }else if(s.scene<=4 && starts(m,"teleport ")){
         auto o=findObj(m.substr(9));
         if(o && (starts(n,"cleaner") || starts(n,"senemy") || starts(n,"hostage") || starts(n,"charge")))
             add(n,o->h.pos,starts(n,"hostage")?6:3);
@@ -170,6 +222,28 @@ void phase(int next){
 }
 void interact(bool use){
     s.marked=false;s.hint="";
+    if(s.scene>4){
+        Object* closest=nullptr;
+        float best=96;
+        for(auto& o:objects){
+            Point p=o.h.pos;
+            if(!strcmp(o.h.type,"Switch")){
+                float d=distance(eye(),p);
+                if(d<best && world->visible(eye(),p)){best=d;closest=&o;}
+            }
+            if(!(o.flags&2) || (strcmp(o.h.type,"Trigger") && strcmp(o.h.type,"ExitTrigger")))continue;
+            bool touch=fabsf(cam[0]-p.x)<=o.dims.x+12 && fabsf(cam[1]-p.y)<=o.dims.y+41 &&
+                       fabsf(cam[2]-p.z)<=o.dims.z+12;
+            if(touch && !o.inside)fireObject(o);
+            o.inside=touch;
+        }
+        if(closest){
+            s.hint=closest->flags&1?"Locked":"X  Use";
+            if(use)fireObject(*closest);
+        }
+        drain();
+        return;
+    }
     if(s.scene==2 && s.phase==1){
         float best=1e9;
         for(auto& o:objects)if(!strcmp(o.h.type,"Switch") && starts(o.h.name,"charge") && !o.hits){
@@ -409,17 +483,18 @@ void receive(const char* n,const char* m){if(queue.size()<512)queue.emplace_back
 }
 namespace mission {
 Session s;
+bool inCinema(){return s.scene>4 && currentCinema();}
 Point eye(){return {cam[0],cam[1]+25,cam[2]};}
 float distance(Point a,Point b){
     float x=a.x-b.x,y=a.y-b.y,z=a.z-b.z;
     return sqrtf(x*x+y*y+z*z);
 }
-bool begin(FILE* f,int scene,walk::Collision& map,float* camera){
-    cam=camera;world=&map;objects.clear();queue.clear();script::reset();resetShots();
+bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry entry){
+    cam=camera;world=&map;objects.clear();queue.clear();script::reset(entry);resetShots();
     client::reset();
     s={};s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f)||(memcmp(magic,"EVT2",4) && memcmp(magic,"EVT3",4))||!fread(guns,sizeof(guns),1,f))return false;
+    if(!fread(magic,4,1,f)||(memcmp(magic,"EVT2",4) && memcmp(magic,"EVT3",4) && memcmp(magic,"EVT4",4) && memcmp(magic,"EVT5",4))||!fread(guns,sizeof(guns),1,f))return false;
     for(int i=0;i<2;++i){
         auto& g=guns[i];
         if(g.nMinPerturb<0 || g.nMinPerturb>g.nMaxPerturb || g.nMaxPerturb>1000 ||
@@ -433,7 +508,11 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera){
     while(size_t bytes=fread(&h,1,sizeof(h),f)){
         if(bytes!=sizeof(h) || h.name[47] || h.type[39] || h.count>64 || objects.size()>=4096)return false;
         Object o{h,{}};
-        if(magic[3]=='3' && !fread(&o.trigger.m_nNumActivations,4,1,f))return false;
+        if(magic[3]>='3' && !fread(&o.trigger.m_nNumActivations,4,1,f))return false;
+        if(magic[3]>='4'){
+            if(!fread(&o.dims,12,1,f) || !fread(&o.flags,4,1,f) || o.flags>((magic[3]=='5' && !strcmp(h.type,"CinematicTrigger"))?127u:7u))return false;
+            for(float d:{o.dims.x,o.dims.y,o.dims.z})if(!(d>=0 && d<100000))return false;
+        }
         for(unsigned i=0;i<h.count;i++){
             unsigned short len;
             if(!fread(&len,2,1,f)||len>2048)return false;
@@ -443,13 +522,49 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera){
         }
         objects.push_back(std::move(o));
     }
-    if(ferror(f) || !findObj(scene==4?"clean":"clean1"))return false;
+    if(ferror(f))return false;
+    if(scene>4){
+        if(magic[3]<'4')return false;
+        if(!s.grounded){
+            if(!map.clearColumn(cam[0],cam[2],cam[1]))return false;
+            map.body.airborne=true;
+        }
+        // MissionMgr::aObjectiveIds feeds FolderObjectives. In-game goals come from script messages.
+        bool started=false;
+        for(auto& o:objects){
+            if(!strcmp(o.h.type,"GameStartPoint") && !started){
+                started=true;
+                for(auto& cmd:o.cmds)script::run(cmd.c_str());
+            }
+            string type=o.h.type;
+            if(type=="CinematicTrigger" && (o.flags&StartOn))cinemaMessage(o,"on");
+            if(!(o.flags&4) && starts(type,"AI_BAD_") &&
+               (type.find("Guard")!=string::npos || type.find("Agent")!=string::npos ||
+                type=="AI_BAD_Cosmonaut" || type=="AI_BAD_Paratrooper"))add(o.h.name,o.h.pos,3);
+        }
+        drain();
+        s.goal=script::first();
+        return true;
+    }
+    if(!findObj(scene==4?"clean":"clean1"))return false;
     phase(0);
     if(!s.grounded)s.failed=true;
     return true;
 }
 int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
     if(s.failed || s.exit)return -1;
+    if(s.scene>4){
+        if(auto movie=currentCinema()){
+            s.hint="X  Skip sequence";
+            if(use){
+                cinemaMessage(*movie,"skip");
+                drain();
+                s.hint="";
+                s.goal=script::first();
+            }
+            return -1;
+        }
+    }
     s.time+=dt;s.sinceShot+=dt;s.cooldown-=dt;s.hurt-=dt;
     script::update(dt);drain();
     if(s.failed || s.exit)return -1;
@@ -480,8 +595,21 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
         if(t && !t->hits && distance(t->h.pos,player)<80){activate("trigger11");drain();}
     }
     for(auto& d:world->doors){
-        d.update(dt,player);
+        float oldHeight=d.offset.y;
+        bool riding=d.data.solid && d.data.slide.y && d.range(player)<1 &&
+                    fabsf(player.y-45-d.data.box.hi.y-oldHeight)<1;
+        if(riding){
+            auto previous=d;
+            Point above=player;above.y+=fabsf(d.data.slide.y)+100;
+            d.update(dt,above);
+            float next=player.y+d.offset.y-oldHeight;
+            if(world->clearColumn(player.x,player.z,next))cam[1]=player.y=next;
+            else d=previous;
+        }else d.update(dt,player);
         if(d.openedEvent())activate(d.data.name);
+        if(s.scene>4 && d.closedEvent()){
+            for(auto& o:objects)if(!strcmp(o.h.type,"DoorClosed") && !strcmp(o.h.name,d.data.name))fireObject(o);
+        }
     }
     drain();
     interact(use);
@@ -492,6 +620,7 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
         }
     }
     if(s.exit || s.failed){s.hint="";s.marked=false;}
+    if(s.scene>4){s.goal=script::first();return sound;}
     s.goal=0;
     for(int id:{5010,5006,5001,5011,5005,5012,5013,5014})if(script::has(id)){s.goal=id;break;}
     return sound;

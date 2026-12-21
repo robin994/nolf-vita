@@ -1,0 +1,22 @@
+NOLF 00.08 — Vita3K, profilo isolato, nessuna profilazione
+
+Due avvii distinti della build di verifica, precedenti alla conservazione degli obiettivi tra scene.
+Nessun EXC_BAD_ACCESS nei due log. Il test rapido di tutte le mappe della 00.07 resta un caso separato.
+Prova con tastiera sul VPK di sviluppo fino all’atrio di T01S02. Il resto di questi percorsi usa input registrati.
+
+T01S01 richiede solo il comando di salto della sequenza. T01S02 usa i punti di ripresa previsti dagli script.
+T01S01 begin actions=0 pos=-488.0,137.2,1240.0 phase=0 goal=0 health=100 kills=0 disarmed=0 rescued=0 searches=0 routes=0 exit=0 failed=0 gl=0
+T01S01 passed actions=1 pos=-488.0,137.2,1240.0 phase=0 goal=0 health=100 kills=0 disarmed=0 rescued=0 searches=0 routes=0 exit=1 failed=0 gl=0
+T01S02 begin actions=0 pos=-224.0,-1107.0,-1920.0 phase=0 goal=0 health=100 kills=0 disarmed=0 rescued=0 searches=0 routes=0 exit=0 failed=0 gl=0
+T01S02 checkpoint actions=512 pos=436.0,45.0,-464.0 phase=0 goal=5261 health=100 kills=0 disarmed=0 rescued=0 searches=0 routes=0 exit=0 failed=0 gl=0
+T01S02 checkpoint actions=1024 pos=-1228.0,45.0,-720.0 phase=0 goal=5261 health=100 kills=0 disarmed=0 rescued=0 searches=0 routes=0 exit=0 failed=0 gl=0
+T01S02 checkpoint actions=1536 pos=-1092.0,45.0,-724.0 phase=0 goal=5264 health=100 kills=0 disarmed=0 rescued=0 searches=0 routes=0 exit=0 failed=0 gl=0
+T01S02 checkpoint actions=2048 pos=-56.0,-94.6,288.0 phase=0 goal=5264 health=100 kills=0 disarmed=0 rescued=0 searches=0 routes=0 exit=0 failed=0 gl=0
+T01S02 checkpoint actions=2560 pos=936.0,-147.0,312.0 phase=0 goal=5264 health=100 kills=0 disarmed=0 rescued=0 searches=0 routes=0 exit=0 failed=0 gl=0
+T01S02 passed actions=3059 pos=1224.0,-713.7,108.0 phase=0 goal=5264 health=100 kills=0 disarmed=0 rescued=0 searches=0 routes=0 exit=1 failed=0 gl=0
+
+Misfortune in Morocco
+M01S01 passed actions=6706 pos=2304.0,45.0,-1264.0 phase=5 goal=0 health=100 kills=13 disarmed=0 rescued=0 searches=0 routes=0 exit=1 failed=0 gl=0
+M01S02 passed actions=9060 pos=134.0,-1491.0,2236.0 phase=1 goal=0 health=72 kills=21 disarmed=4 rescued=5 searches=2 routes=2 exit=1 failed=0 gl=0
+M01S03 passed actions=4977 pos=2848.0,-147.0,-2592.0 phase=1 goal=0 health=100 kills=17 disarmed=0 rescued=0 searches=0 routes=0 exit=1 failed=0 gl=0
+M01S04 passed actions=11129 pos=3020.0,-595.0,-5344.0 phase=1 goal=0 health=100 kills=14 disarmed=0 rescued=0 searches=0 routes=0 exit=1 failed=0 gl=0

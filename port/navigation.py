@@ -18,9 +18,15 @@ def convert(data, output):
         if obj.get('Vertical'):
             raise ValueError('Vertical volumes require a new NAV revision')
         with contextlib.redirect_stdout(io.StringIO()):
-            _, vertices = bsp(data, obj['Name'].encode('latin1'))
+            try:
+                _, vertices = bsp(data, obj['Name'].encode('latin1'))
+            except KeyError:
+                continue
         boxes.append(bounds(vertices))
-    if not 0 < len(boxes) < 1024:
+    if not boxes:
+        output.unlink(missing_ok=True)
+        return
+    if len(boxes)>=1024:
         raise ValueError(output)
     with output.open('wb') as f:
         f.write(struct.pack('<4sI', b'NAV1', len(boxes)))
@@ -31,6 +37,6 @@ def convert(data, output):
 
 if __name__ == '__main__':
     index = assets(Path(sys.argv[1]))
-    for number in range(1, 5):
-        level = f'M01S0{number}'
+    from campaign import chapters
+    for _,level,_,_ in chapters(index):
         convert(read(index['WORLDS/'+level+'.DAT']), Path(sys.argv[2])/(level+'.nav'))

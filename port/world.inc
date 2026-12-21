@@ -20,7 +20,7 @@ struct Batch {
     int alpha;
     unsigned door;
 };
-static Batch batches[384];
+static Batch batches[512];
 static GLuint lightmap,atlases[4];
 struct Material {
     unsigned archive,offset,size;
@@ -92,10 +92,10 @@ static void stage_atlas(){
 }
 static bool read_atlas(FILE* f,unsigned n){
     unsigned w,h;
-    if(!fread(&skyCount,4,1,f)||skyCount>=n||skyCount>6||
+    if(!fread(&skyCount,4,1,f)||skyCount>=n||skyCount>32||
        !fread(&w,4,1,f)||!fread(&h,4,1,f)||(w!=1024 && w!=2048)||h!=1024)return false;
-    if(atlases[level]){
-        lightmap=atlases[level];
+    if(atlases[level%4]){
+        lightmap=atlases[level%4];
         return !fseek(f,w*h*4,SEEK_CUR);
     }
     auto pixels=static_cast<uint8_t*>(malloc(w*h*4));
@@ -109,7 +109,7 @@ static bool read_atlas(FILE* f,unsigned n){
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
         if(level)stage_atlas();
         ok=glGetError()==GL_NO_ERROR;
-        if(ok)atlases[level]=lightmap;
+        if(ok)atlases[level%4]=lightmap;
         else glDeleteTextures(1,&lightmap);
     }
     free(pixels);
@@ -120,7 +120,10 @@ static float camera[4],tilt;
 static bool load_world() {
     char path[80];
     snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.lit",levels[level]);
-    FILE* f=level<4?fopen(path,"rb"):nullptr;
+    static unsigned previous=0;
+    if(materialCount && (level>=4 || previous>=4) && previous!=level)release_materials();
+    previous=level;
+    FILE* f=fopen(path,"rb");
     bool lit=f!=nullptr;
     if(!lit && materialCount)release_materials();
     if(!lit){
@@ -135,7 +138,7 @@ static bool load_world() {
     FILE* rez2=fopen("ux0:data/NOLF10001/NOLF2.REZ","rb");
     unsigned magic,n;
     bool ok=rez && fread(&magic,4,1,f)==1 && magic==(lit?0x33544144u:0x31544144u) &&
-        fread(camera,4,4,f)==4 && fread(&n,4,1,f)==1 && n>0 && n<=384 && (!lit || read_atlas(f,n));
+        fread(camera,4,4,f)==4 && fread(&n,4,1,f)==1 && n>0 && n<=512 && (!lit || read_atlas(f,n));
     for (unsigned i=0;ok && i<n;++i) {
         char name[32];
         nolf::Range r;
@@ -183,7 +186,7 @@ static bool load_world() {
     if (!ok) free_world();
     FILE* event=fopen("ux0:data/NOLF10001/levels.log","a");
     if (event) {
-        fprintf(event,"%s loaded=%d walk=%d groups=%u gl=%x\n",levels[level],ok,walking,batchCount,unsigned(glGetError()));
+        fprintf(event,"%s loaded=%d walk=%d groups=%u gl=%x lit=%d\n",levels[level],ok,walking,batchCount,unsigned(glGetError()),lit);
         fclose(event);
     }
     return ok;
@@ -227,7 +230,7 @@ static void draw_world(unsigned buttons,int lx,int ly,int rx,int ry,float dt) {
     float dx=speed*(axis(lx)*cosf(yaw)-axis(ly)*sinf(yaw));
     float dz=-speed*(axis(lx)*sinf(yaw)+axis(ly)*cosf(yaw));
     if (walking) {
-        if(level<4 && !replay)map.advance(camera,dx,dz,dt,buttons&SCE_CTRL_CIRCLE,buttons&SCE_CTRL_LEFT);
+        if(!replay)map.advance(camera,dx,dz,dt,buttons&SCE_CTRL_CIRCLE,buttons&SCE_CTRL_LEFT);
         else if (dx || dz)map.move(camera,dx,dz);
     } else {
         camera[0]+=dx;

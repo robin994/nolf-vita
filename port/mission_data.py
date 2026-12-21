@@ -96,26 +96,40 @@ def weapons(index):
 
 
 def logic(index,out):
-    for scene in range(1,5):
-        level='M01S0'+str(scene)
+    from campaign import chapters
+    for scene,level,_,_ in chapters(index):
+        generic=scene>=4
         data=rez.read(index['WORLDS/'+level+'.DAT'])
         with (out/(level+'.evt')).open('wb') as f:
-            f.write(weapons(index))
+            guns=weapons(index)
+            f.write(b'EVT5'+guns[4:] if generic else guns)
             for o in objects(data):
                 tag=o['class']
-                if not (tag.startswith('AI_') or o.get('OpenedCommand') or tag in ('Trigger','Switch','CinematicTrigger','TeleportPoint','Spawner','AINode','ExitTrigger')):
+                if generic and o.get('ClosedCommand'):
+                    cmd=o['ClosedCommand'].encode('latin1')
+                    f.write(struct.pack('<48s40s4fIIi3fIH',o['Name'].lower().encode('latin1'),
+                        b'DoorClosed',*o['Pos'],0,1,1,0,0,0,0,2*int(bool(o.get('TriggerClose'))),len(cmd))+cmd)
+                if not ((generic and tag in ('GameStartPoint','GadgetTarget','Intelligence','KeyPad','PickupItem')) or tag.startswith('AI_') or o.get('OpenedCommand') or tag in ('Trigger','Switch','CinematicTrigger','TeleportPoint','Spawner','AINode','ExitTrigger')):
                     continue
                 name=o['Name'].lower()
                 props=[]
+                if generic and tag=='GameStartPoint' and o.get('TriggerMessage'):
+                    props.append(o['TriggerMessage'].encode('latin1'))
                 if tag.startswith("AI_") and o.get("DeathTriggerMessage"):
                     msg=o["DeathTriggerMessage"]
                     if msg.lower()=="trigger" and o.get("DeathTriggerTarget"):msg="msg "+o["DeathTriggerTarget"]+" trigger"
                     props.append(msg.encode("latin1"))
                 for k,v in o.items():
                     if not v or not isinstance(v,str): continue
-                    if k.startswith('MessageName'):
+                    if generic and tag=='CinematicTrigger':
+                        if k!='CleanUpTriggerMsg' or not o.get('CleanUpTriggerTarget'):continue
+                        if v.strip().lower() in ('trigger','on','off','unlock','lock','remove'):
+                            v=f"msg {o['CleanUpTriggerTarget']} ({v})"
+                    elif k.startswith('MessageName'):
                         target=o.get('TargetName'+k[11:],'')
-                        if v.lower().split(' ')[0] not in ('msg','delay','repeat','loop','abort') and not v.lower().startswith('rand'):
+                        commands=('msg','delay','repeat','loop','abort')
+                        if generic:commands+=('delayid','repeatid','loopid')
+                        if v.lower().split(' ')[0] not in commands and not v.lower().startswith('rand'):
                             if not target: continue
                             v=f'msg {target} ({v})'
                     elif k not in ('CleanUpTriggerMsg','OnTriggerMessage','OpenedCommand','DefaultSpawn'):continue
@@ -123,6 +137,12 @@ def logic(index,out):
                 f.write(struct.pack('<48s40s4fII',name.encode('latin1'),tag.encode('latin1'),*o['Pos'],o['Rotation'][1],int(o.get('ActivationCount',1)),len(props)))
                 limit=int(o.get('NumberOfActivations',1)) if tag=='Trigger' else 0
                 f.write(struct.pack('<i',limit))
+                if generic:
+                    bits=int(bool(o.get('Locked')))|2*int(bool(o.get('PlayerTriggerable')))|4*int(bool(o.get('Hidden')))
+                    if tag=='CinematicTrigger':
+                        for flag,key in enumerate(('StartOn','CanSkip','OneTimeOnly','CreateCamera'),3):
+                            if o.get(key):bits|=1<<flag
+                    f.write(struct.pack('<3fI',*o.get('Dims',(0,0,0)),bits))
                 for v in props:
                     f.write(struct.pack('<H',len(v))+v)
         print(level,'event bytes',(out/(level+'.evt')).stat().st_size)

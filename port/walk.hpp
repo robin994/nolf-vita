@@ -81,7 +81,7 @@ public:
     }
     bool load(FILE* f) {
         unsigned n;
-        if (fread(&n,4,1,f)!=1 || n>50000 || n==0) return false;
+        if (fread(&n,4,1,f)!=1 || n>65535 || n==0) return false;
         triangles.resize(n);
         if (fread(triangles.data(),sizeof(Triangle),n,f)!=n) return false;
         body={};doors.clear();liquids.clear();
@@ -131,6 +131,10 @@ public:
             float h=a.y+u*(b.y-a.y)+v*(c.y-a.y);
             if (h>feet+19 && h<feet+88) return false;
             if (h<=feet+19) ground=std::max(ground,h);
+        }
+        for(auto& d:doors)if(d.data.solid && d.data.slide.y && d.range({x,y,z})<12){
+            float top=d.data.box.hi.y+d.offset.y;
+            if(top<=feet+19)ground=std::max(ground,top);
         }
         if (ground<feet-35) return false;
         if(blocked({x,ground+45,z}))return false;

@@ -4,7 +4,10 @@
 #include "navigation.hpp"
 #include <psp2/audioout.h>
 #include <atomic>
+#include "campaign.hpp"
 namespace play {
+static campaign::Catalog catalog;
+static_assert(levelCount==campaign::Catalog::size);
 static Mesh cast[10];
 static SharedTexture look[10][2];
 static bool available,active,explore;
@@ -100,6 +103,10 @@ static bool meshes(FILE* f){
     return true;
 }
 static void init(){
+    if(FILE* index=fopen("ux0:data/NOLF10001/campaign.bin","rb")){
+        catalog.load(index);
+        fclose(index);
+    }
     FILE* f=fopen("ux0:data/NOLF10001/cast.bin","rb");
     if(!f)return;
     bool ok=meshes(f);fclose(f);
@@ -125,6 +132,19 @@ static void init(){
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
     available=true;
+#ifdef NOLF_VERIFY
+    if(FILE* intro=fopen("ux0:data/NOLF10001/intro.flag","rb")){
+        if(catalog.ready)level=catalog.scenes[0].level;
+        fclose(intro);
+    }
+#else
+    if(catalog.ready){
+        FILE* flag=fopen("ux0:data/NOLF10001/tour.flag","rb");
+        if(!flag)flag=fopen("ux0:data/NOLF10001/walk.flag","rb");
+        if(flag)fclose(flag);
+        else level=catalog.scenes[0].level;
+    }
+#endif
     for(int i=0;i<2;i++){
         f=fopen(i?"ux0:data/NOLF10001/DRAGUNOV.pcm":"ux0:data/NOLF10001/P38.pcm","rb");
         if(f){
@@ -144,14 +164,14 @@ static void close(){
     if(atlas)glDeleteTextures(1,&atlas);
     for(auto& pair:look)for(auto& t:pair)if(t.m_pRenderData)api.UnbindTexture(&t);
 }
-static void start(){
+static void start(script::Entry entry=script::Entry::Fresh){
     active=false;zoom=1;paused=scopeToggle=false;controls={};
-    if(!available || explore || tour || replay || level>=4 || !world || !hasCollision)return;
+    if(!available || explore || replay || (level>=4 && !catalog.ready) || !world || !hasCollision)return;
     char path[80];
     snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.evt",levels[level]);
     FILE* f=fopen(path,"rb");
     if(!f)return;
-    active=mission::begin(f,level+1,map,camera);
+    active=mission::begin(f,level+1,map,camera,entry);
     fclose(f);
     if(active)walking=mission::s.grounded;
     snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.nav",levels[level]);
@@ -207,6 +227,59 @@ static void label(float x,float y,const char* text){
         x+=roundf(w*1.13f)+2;
     }
 }
+#ifndef NOLF_VERIFY
+static bool choosing;
+static int selected;
+static int choose(unsigned press){
+    if(!available || !catalog.ready)return -1;
+    if(press&SCE_CTRL_SELECT){
+        choosing=!choosing;
+        selected=catalog.rank(level);
+    }
+    if(!choosing)return -1;
+    if(press&SCE_CTRL_CIRCLE){choosing=false;return -1;}
+    int count=catalog.size;
+    if(press&SCE_CTRL_UP)selected=(selected+count-1)%count;
+    if(press&SCE_CTRL_DOWN)selected=(selected+1)%count;
+    if(press&(SCE_CTRL_LEFT|SCE_CTRL_RIGHT)){
+        int step=press&SCE_CTRL_LEFT?-1:1;
+        auto title=catalog.scenes[selected].title;
+        for(int i=0;i<count;i++){
+            selected=(selected+step+count)%count;
+            if(strcmp(title,catalog.scenes[selected].title))break;
+        }
+        while(selected && !strcmp(catalog.scenes[selected-1].title,catalog.scenes[selected].title))--selected;
+    }
+    if(press&(SCE_CTRL_CROSS|SCE_CTRL_TRIANGLE)){
+        choosing=false;
+        explore=press&SCE_CTRL_TRIANGLE;
+        return catalog.scenes[selected].level;
+    }
+    return -1;
+}
+static void drawCatalog(){
+    glDisable(GL_DEPTH_TEST);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    glMatrixMode(GL_PROJECTION);glLoadIdentity();glOrtho(0,960,544,0,-1,1);
+    glMatrixMode(GL_MODELVIEW);glLoadIdentity();glBindTexture(GL_TEXTURE_2D,atlas);
+    used=0;
+    color(.02f,.03f,.05f,.94f);quad(88,56,784,432);
+    color(1,.83f,.3f,1);label(128,85,"CAMPAIGN    /    SCENE SELECT");
+    for(int i=-3;i<=3;i++){
+        int index=selected+i;
+        if(index<0 || index>=catalog.size)continue;
+        float y=250+i*36;
+        auto& row=catalog.scenes[index];
+        if(!i){color(.45f,.19f,.04f,1);quad(112,y-6,736,32);}
+        color(1,1,1,i?.65f:1);
+        label(130,y,levels[row.level]);label(252,y,row.title);
+        if(!i)label(690,y,row.level<4?"Prototype":"Experimental");
+        flush();used=0;
+    }
+    color(1,.83f,.3f,1);label(128,406,"Up/Down  Scene     Left/Right  Chapter");
+    color(1,1,1,1);label(128,440,"X  Start     Triangle  Explore     Circle  Back");
+    flush();glDisable(GL_BLEND);glColor4f(1,1,1,1);
+}
+#endif
 static void marker(walk::Point pos,bool enemy){
     auto p=mission::eye();
     float x=pos.x-p.x,z=pos.z-p.z,y=pos.y-p.y;
@@ -302,7 +375,7 @@ static void draw(){
         if(assist && !*hint && s.scene==4 && s.phase && camera[0]<-4150)hint="Dive into the well";
         if(map.body.swimming){
             color(.02f,.24f,.33f,.34f);quad(0,0,960,544);
-            hint="Circle  Swim up    Left  Dive";
+            if(!mission::inCinema())hint="Circle  Swim up    Left  Dive";
         }
         color(0,0,0,1);label(405,497,hint);
         color(1,1,1,1);label(404,496,hint);
@@ -314,7 +387,7 @@ static void draw(){
     if(s.failed || s.exit){
         color(.02f,.03f,.05f,.9f);quad(280,235,400,74);
         color(1,.83f,.3f,1);
-        label(323,259,s.failed?"MISSION FAILED    X Retry":s.scene==4?"END OF PROTOTYPE":"X    NEXT SCENE");
+        label(323,259,s.failed?"MISSION FAILED    X Retry":catalog.next(level)<0?"END OF CAMPAIGN":"X    NEXT SCENE");
     }
     flush();glDisable(GL_BLEND);glColor4f(1,1,1,1);
 }

@@ -7,7 +7,11 @@ import rez
 
 def bsp(data,name,lighting=None):
     tag=struct.pack('<H',len(name))+name
-    pos=data.index(tag)+len(tag)
+    # The object section also contains names for models omitted by the BSP compiler.
+    end,=struct.unpack_from('<I',data,4)
+    start=data.find(tag,0,end)
+    if start<0:raise KeyError(name)
+    pos=start+len(tag)
     src=io.BytesIO(data)
     src.seek(pos)
     def get(fmt):
@@ -111,9 +115,8 @@ def convert(root,output,level):
         for i in range(1,len(corners)-1):
             triangles.append(struct.pack('<9f',*(x for k in (0,i,i+1) for x in points[corners[k][0]])))
     output.with_suffix('.col').write_bytes(struct.pack('<I',len(triangles))+b''.join(triangles))
-    if level in ('M01S01','M01S02','M01S03','M01S04'):
-        from dynamics import append_collision
-        append_collision(data,output.with_suffix('.col'))
+    from dynamics import append_collision
+    append_collision(data,output.with_suffix('.col'))
     print(len(triangles),'collision triangles')
     print(output,len(batches),'batches',sum(len(b[3])//3 for b in batches.values()),'triangles')
 

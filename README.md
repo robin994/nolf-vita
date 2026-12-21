@@ -1,6 +1,18 @@
 # NOLF 1 per PS Vita
 
-La build 00.06 avvia un prototipo di *Misfortune in Morocco* a 960×544 con vitaGL. Include quattro scene percorribili a piedi e a nuoto e un esploratore delle 61 mappe GOTY. Il port del runtime PC è parziale.
+La build 00.08 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
+
+## Campagna e sequenze nella 00.08
+
+Il convertitore genera illuminazione, collisioni dinamiche ed eventi per tutte le scene e volumi di navigazione per le 52 mappe che li contengono. Le quattro scene di Misfortune in Morocco usano ancora la logica dedicata della 00.06. Le altre 57 usano EVT5 e una parte delle classi del gioco. Le guardie impiegano modelli provvisori. L'avvio di una scena non garantisce di poterla terminare.
+
+Le sequenze con comando di chiusura e CanSkip attendono Croce. Il port esegue i messaggi di chiusura e rispetta OneTimeOnly. Regia, dialoghi, audio delle sequenze e scelte interattive restano incompleti. L'atrio di T01S02 è separato dal set iniziale. Il comando originale del livello colloca Cate al punto ptp dopo il salto della sequenza. Il briefing la riconsegna al punto ptp2. In fondo al corridoio la chiusura della porta edoor1 avvia la discesa della cabina. Il piano della cabina è approssimato da una superficie rettangolare. Gli attacchi tra oggetti mobili restano incompleti.
+
+Il test host in tests/mission.cpp usa input di movimento e interazione per raggiungere il briefing e l'uscita in ascensore. Il test di Berlino in tests/campaign.cpp controlla gli obiettivi 5030 e 5028 dopo la sequenza iniziale e invia direttamente il comando di uscita per verificarne la gestione. La prova su Vita3K con i tasti del controller emulato ha raggiunto l'atrio di T01S02 sulla revisione precedente alla correzione della cabina. Nel test rapido delle 61 mappe della 00.07 Vita3K ha registrato EXC_BAD_ACCESS durante i cambi di mappa. La causa resta aperta.
+
+Nella 00.08 gli obiettivi attivi e completati passano alla scena successiva dello stesso capitolo durante la progressione normale. Riprovare ripristina gli obiettivi presenti all’ingresso. Scegliere una scena dal catalogo inizia una nuova sessione. Questi dati restano in memoria. Le prove di furtività di T01S03 dipendono anche dai comandi associati al dialogo, ancora incompleti.
+
+Il [registro delle prove 00.08](docs/mission-0008.txt) riporta i due replay indipendenti su Vita3K. Il passaggio degli obiettivi tra scene è stato aggiunto dopo i replay e verificato sul computer.
 
 ## Novità della 00.06
 
@@ -44,7 +56,7 @@ python3 port/import_source.py "/percorso/nolfsrc-f5bdcc130c4bbd71ef9f4ad184f5e69
 
 L'importatore verifica lo SHA-256 dello ZIP e preserva i sorgenti in upstream/nolf. La build genera i file adattati in build/generated. Le dipendenze esterne della build Windows non sono incluse nel download. Il convertitore verifica i sette REZ contro il manifest GOTY Europa e genera 61 coppie di file .bin e .col. Le texture sono lette direttamente dai due REZ principali tramite offset specifici di quella versione.
 
-Dalla 00.03, 00.04 o 00.05 aggiornare il VPK e copiare i quattro .evt e i quattro .nav in ux0:data/NOLF10001/. Il formato EVT3 aggiunge NumberOfActivations. La 00.06 legge anche EVT2 senza il limite di attivazioni. Le build precedenti richiedono i vecchi .evt. Con una versione precedente rigenerare anche i file .lit, .col e .evt. Aggiornare insieme il VPK e la cartella dati. Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
+Per aggiornare dalla 00.06 o 00.07 installare il VPK della 00.08 e unire data/NOLF10001 dell'archivio di aggiornamento a ux0:data/NOLF10001, sostituendo i file omonimi. Servono anche i dati PC già installati. Per una nuova installazione eseguire la conversione completa. Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
 
 ## Comandi
 
@@ -59,7 +71,9 @@ Dalla 00.03, 00.04 o 00.05 aggiornare il VPK e copiare i quattro .evt e i quattr
 | Destra | Mostrare o nascondere obiettivo persistente e indicatori di aiuto |
 | Su / giù in missione | Attivare o disattivare lo zoom fisso / mettere in pausa o riprendere |
 | Su / giù in esplorazione | Cambiare mappa e azzerare lo stato della scena |
-| SELECT | Alternare missione ed esplorazione, ricaricando la scena |
+| SELECT | Aprire o chiudere il selettore della campagna |
+| Nel selettore | Su e giù cambiano scena, sinistra e destra cambiano capitolo. Croce avvia, triangolo esplora, cerchio annulla |
+| Durante una sequenza con indicazione Skip | Croce esegue la chiusura prevista dallo script |
 | START | Uscire |
 
 Nell'esploratore, quadrato alterna mappa e modello, triangolo sospende la rotazione, sinistra e destra cambiano il dettaglio, croce mostra la texture del menu. L e R controllano la quota quando non è disponibile il pavimento.

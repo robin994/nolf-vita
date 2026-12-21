@@ -174,16 +174,32 @@ extern "C" void draw_frame(unsigned buttons,int lx,int ly,int rx,int ry) {
 #ifdef NOLF_VERIFY
     press=verify::complete && !verify::stopped ? SCE_CTRL_CROSS : 0;
 #endif
-    bool toggle=press&SCE_CTRL_SELECT;
+    int selected=-1;
+#ifndef NOLF_VERIFY
+    if(!tour){
+        bool wasChoosing=play::choosing;
+        selected=play::choose(press);
+        if(play::choosing){render_world();play::drawCatalog();return;}
+        if(wasChoosing){press=buttons=0;dt=0;}
+    }
+#endif
+    bool toggle=(press&SCE_CTRL_SELECT) && (!play::catalog.ready || !play::available);
     if(toggle)play::explore=!play::explore;
-    bool resume=play::active && (press&SCE_CTRL_CROSS) && (mission::s.failed || (mission::s.exit && level<3));
-    if (toggle || resume || advance || (play::explore && (press&(SCE_CTRL_UP|SCE_CTRL_DOWN)))) {
+    int next=play::catalog.next(level);
+    bool resume=play::active && (press&SCE_CTRL_CROSS) && (mission::s.failed || (mission::s.exit && next>=0));
+    if (selected>=0 || toggle || resume || advance || (play::explore && (press&(SCE_CTRL_UP|SCE_CTRL_DOWN)))) {
         glFinish();
         free_world();
-        if(resume){if(!mission::s.failed)++level;}
+        auto entry=script::Entry::Fresh;
+        if(resume && mission::s.failed)entry=script::Entry::Retry;
+        else if(resume && level>=4 && !strncmp(levels[level],levels[next],3))
+            entry=script::Entry::Continue;
+        if(selected>=0)level=selected;
+        else if(resume){if(!mission::s.failed)level=next;}
         else if(!toggle)level=(level+((press&SCE_CTRL_DOWN)?levelCount-1:1))%levelCount;
+        tilt=0;
         world=load_world();
-        play::start();
+        play::start(entry);
         menu=false;
         press=0;dt=0;
     }
