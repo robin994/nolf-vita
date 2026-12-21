@@ -1,0 +1,32 @@
+00.23 · Tempi dei trigger di ObjectDLL
+
+Nelle 57 scene EVTJ il convertitore conserva SendDelay, TriggerDelay,
+TimedTrigger, MinTriggerTime e MaxTriggerTime. I DAT GOTY contengono 31
+trigger con ritardo di invio, 70 con intervallo di contatto e 35 periodici.
+I conteggi possono sovrapporsi. Le quattro scene M01 restano in EVT3.
+
+Le condizioni di ObjectTouch, Update e UpdateDelayingActivate provengono
+da Trigger.cpp. Il server locale fornisce il tempo di simulazione, il
+generatore pseudo-casuale e gli eventi. Le richieste duplicate durante
+SendDelay vengono ignorate. LOCK impedisce nuove richieste, mentre una
+richiesta già accettata giunge a scadenza. REMOVE annulla la consegna.
+I trigger periodici usano il minimo come primo termine e scelgono poi un
+intervallo compreso fra minimo e massimo. Il controllo avviene a intervalli
+di 0,1 secondi, arrotondati al frame. I contatti hanno un limite separato
+come i 2,5 secondi di ExitDoorTrig1–4 in T01S03.
+
+Limiti
+Gli invii diretti senza ritardo sono ancora immediati e i contatti senza
+intervallo sono rilevati all'ingresso del giocatore. La gestione completa
+dei destinatari (effetti, luci e animazioni) resta incompleta. Il sistema
+non conserva i timer a metà scena nei checkpoint.
+
+Verifiche
+./test.sh completato con ASan e UBSan. Il test di M12S02 invia TRIGGER
+a missionfailed e verifica il fallimento dopo cinque secondi. Una scena
+sintetica controlla duplicati, rimozione prima della consegna e periodicità.
+La release usa ATTRIBUTE2=12 con PROFILE e NOLF_VERIFY disattivati.
+Vita3K ha caricato 61 scene uniche con loaded=1, active=1 e gl=0. Il log
+registra ancora 1601 messaggi Unhandled EXC_BAD_ACCESS. Verificati eboot.bin
+e i 3014 file aggiornati nel profilo isolato. Tour disattivato. Nessuna
+verifica di completamento manuale o misurazione delle prestazioni.

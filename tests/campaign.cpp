@@ -165,8 +165,38 @@ static void device_actions(const std::string& dir,walk::Collision& map){
     unsigned char header[173];
     f=fopen((dir+"M10S01.evt").c_str(),"rb");
     assert(f && fread(header,sizeof header,1,f));fclose(f);
-    assert(!memcmp(header,"EVTI",4));
+    assert(!memcmp(header,"EVTJ",4));
     header[169]&=15; // Device fixture excludes the mandatory underwater loadout.
+    {
+        f=tmpfile();
+        assert(f && fwrite(header,sizeof header,1,f));
+        auto put=[&](auto v){assert(fwrite(&v,sizeof v,1,f));};
+        auto text=[&](std::string value){
+            put((unsigned short)value.size());
+            assert(fwrite(value.data(),value.size(),1,f));
+        };
+        put((unsigned short)0);
+        for(unsigned j=0;j<3;j++){
+            char name[48]="timer0",type[40]="Trigger";
+            name[5]+=j;
+            assert(fwrite(name,sizeof name,1,f) && fwrite(type,sizeof type,1,f));
+            put(walk::Point{});put(0.f);put(1u);put(1u);
+            put(0);put(walk::Point{});put(0u);
+            put(j==2?0.f:.25f);put(0.f);put(.5f);put(.5f);put((unsigned char)(j==2));
+            text("msg player (objective add "+std::to_string(5980+j)+")");
+        }
+        rewind(f);
+        float view[]={0,45,0,0};
+        assert(mission::begin(f,32,map,view));fclose(f);
+        auto tick=[](){mission::frame(.125f,0,false,false,false,false);};
+        script::receive("timer0","trigger");script::receive("timer1","trigger");tick();
+        script::receive("timer0","trigger");script::receive("timer1","remove");tick();
+        assert(!script::has(5980) && !script::has(5981));
+        tick();assert(script::has(5980) && !script::has(5981));
+        tick();assert(!script::has(5982));
+        tick();assert(script::has(5982) && !script::has(5981));
+        fprintf(stderr,"Delayed, repeated, removed and periodic trigger dispatch verified\n");
+    }
     {
         f=tmpfile();
         assert(f && fwrite(header,sizeof header,1,f));
@@ -1053,6 +1083,12 @@ int main(){
             assert(s.deciphering && !script::done(5183));
             for(int j=0;j<255 && s.deciphering;++j)dialogueFrame();
             assert(!s.deciphering && script::done(5183) && script::has(5188));
+            script::receive("missionfailed","trigger");
+            for(int j=0;j<50;j++)dialogueFrame();
+            assert(!s.failed);
+            dialogueFrame();dialogueFrame();
+            assert(s.failed && s.health>0);
+            fprintf(stderr,"M12S02 mission failure dispatched after five seconds\n");
         }
         if(path.find("M12S04")!=std::string::npos){
             auto gate=std::find_if(map.doors.begin(),map.doors.end(),[](auto& d){return !strcmp(d.data.name,"fencegate2");});

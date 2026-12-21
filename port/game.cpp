@@ -86,6 +86,7 @@ struct Object {
     float decipher=0;
     float pickMin=1,pickMax=1,picked=0;
     TriggerCounter trigger;
+    TriggerClock clock;
     Point dims{};
     unsigned flags=0;
     bool inside=false,playing=false,removed=false;
@@ -98,7 +99,9 @@ float *cam;
 walk::Collision *world;
 string target;
 Gun guns[5];
-Random lockRandom;
+Random lockRandom,triggerRandom;
+float triggerTime;
+std::vector<size_t> scheduled;
 string lower(string v){
     for(char& c:v)c=char(tolower((unsigned char)c));
     return v;
@@ -108,8 +111,12 @@ Object* findObj(const string& name){
     for(auto& o:objects)if(name==o.h.name)return &o;
     return nullptr;
 }
-void fireObject(Object& o){
-    if(o.flags&1 || o.removed || (o.hits && !strcmp(o.h.type,"Alarm")))return;
+void fireObject(Object& o,bool delivery=false){
+    if(!delivery && o.clock.m_fSendDelay>0){
+        if(!o.removed)o.clock.request(triggerTime,o.flags&1);
+        return;
+    }
+    if((!delivery && (o.flags&1)) || o.removed || (o.hits && !strcmp(o.h.type,"Alarm")))return;
     if(s.scene==52 && !strcmp(o.h.type,"Switch") && starts(o.h.name,"charge")){
         // A disarmed charge cannot count as a second device.
         if(o.hits)return;
@@ -373,6 +380,8 @@ void dispatch(const string& n,const string& m){
             if(auto a=actor(n)){a->hp=0;s.corpse=true;}
         }
     }
+    if(m=="remove")for(auto& o:objects)if(n==o.h.name &&
+        (!strcmp(o.h.type,"Trigger") || !strcmp(o.h.type,"ExitTrigger")))o.removed=true;
     if(m=="activate" || starts(m,"hidden ") || m=="remove" || starts(m,"gadget ")){
         for(auto& o:objects)if(o.intelBit && !o.removed && n==o.h.name){
             if(m=="hidden true" || m=="hidden 1"){o.flags|=4;s.hiddenProps|=o.intelBit;}
@@ -658,7 +667,7 @@ void interact(bool use,float pitch){
             if(!(o.flags&2) || (strcmp(o.h.type,"Trigger") && strcmp(o.h.type,"ExitTrigger")))continue;
             bool touch=fabsf(cam[0]-p.x)<=o.dims.x+12 && fabsf(cam[1]-p.y)<=o.dims.y+41 &&
                        fabsf(cam[2]-p.z)<=o.dims.z+12;
-            if(touch && !o.inside)fireObject(o);
+            if(touch && (!o.inside || o.clock.m_fTriggerDelay>0) && o.clock.touch(triggerTime))fireObject(o);
             o.inside=touch;
         }
         Actor* remains=nullptr;
@@ -1118,14 +1127,14 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
     if(restore && (!incoming.valid() || incoming.scene!=unsigned(scene)))return false;
     cam=camera;world=&map;tracks.clear();objects.clear();counters.clear();queue.clear();script::reset(incoming.goals);resetShots();
     client::reset();
-    s={};lockRandom={};
+    s={};lockRandom={};triggerRandom={};triggerTime=0;scheduled.clear();
     if(scene==52){
         s.weapons=0;
         s.hiddenProps=propBit("petri1")|propBit("walther1")|propBit("delisle1");
     }
     s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && (magic[3]<'A' || magic[3]>'I')))return false;
+    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && (magic[3]<'A' || magic[3]>'J')))return false;
     unsigned gunCount=magic[3]>='I'?5:magic[3]>='6'?4:2;
     if(fread(guns,sizeof(Gun),gunCount,f)!=gunCount)return false;
     if(magic[3]>='H')for(unsigned j=0;j<gunCount;j++){
@@ -1225,6 +1234,15 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
             }
             if(!fread(&o.dims,12,1,f) || !fread(&o.flags,4,1,f) || (o.flags&~allowed))return false;
             for(float d:{o.dims.x,o.dims.y,o.dims.z})if(!(d>=0 && d<100000))return false;
+        }
+        if(magic[3]>='J' && (!strcmp(h.type,"Trigger") || !strcmp(h.type,"ExitTrigger"))){
+            auto& t=o.clock;
+            unsigned char timed;
+            for(float* v:{&t.m_fSendDelay,&t.m_fTriggerDelay,&t.m_fMinTriggerTime,&t.m_fMaxTriggerTime})
+                if(!fread(v,4,1,f) || !(*v>=0 && *v<=86400))return false;
+            if(!fread(&timed,1,1,f) || timed>1 || (timed && t.m_fMinTriggerTime>t.m_fMaxTriggerTime))return false;
+            t.m_bTimedTrigger=timed;t.m_fNextTriggerTime=t.m_fMinTriggerTime;
+            if(timed || t.m_fSendDelay>0)scheduled.push_back(objects.size());
         }
         if(magic[3]>='G' && !strcmp(h.type,"AINode") && !readText(f,o.useObject))return false;
         if(!strcmp(h.type,"Alarm")){
@@ -1448,6 +1466,14 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
 int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
     if(s.failed || s.exit)return -1;
     if(s.scene>4){
+        triggerTime+=dt;
+        for(auto index:scheduled){
+            auto& o=objects[index];
+            if(o.removed)continue;
+            bool due;
+            o.clock.update(triggerTime,o.flags&1,triggerRandom,due);
+            if(due)fireObject(o,true);
+        }
         // Preserve the local contact point only while physically standing
         // on a PushObjects model. Keep the collision and renderer poses paired.
         walk::Leaf* support=nullptr;

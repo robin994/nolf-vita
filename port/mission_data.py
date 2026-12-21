@@ -184,7 +184,7 @@ def logic(index,out):
         data=rez.read(index['WORLDS/'+level+'.DAT'])
         with (out/(level+'.evt')).open('wb') as f:
             guns=weapons(index,generic)
-            f.write(b'EVTI'+guns[4:]+bytes(loadouts[level]) if generic else guns)
+            f.write(b'EVTJ'+guns[4:]+bytes(loadouts[level]) if generic else guns)
             placed=list(objects(data))
             if generic:
                 ai_doors=[o['Name'].lower().encode('latin1') for o in placed
@@ -307,6 +307,9 @@ def logic(index,out):
                     f.write(struct.pack('<3fI',*o.get('Dims',(0,0,0)),bits))
                     if tag=='Alarm':
                         f.write(bytes([o['PlayerUsable']]))
+                    if tag in ('Trigger','ExitTrigger'):
+                        f.write(struct.pack('<4fB',*(o.get(k,0) for k in
+                            ('SendDelay','TriggerDelay','MinTriggerTime','MaxTriggerTime')),bool(o.get('TimedTrigger'))))
                     if tag=='AINode':
                         keyframes.text(f,o.get('UseObject','').lower())
                     if tag=='ZipHook':

@@ -236,3 +236,19 @@ air=air[air.index('if (IsLiquid'):air.rindex('}')]
 air=air.replace('IsLiquid(m_eContainerCode) && !m_damage.HasAirSupply()', 'submerged && !s.scuba')
 air=air[:air.index('DamageStruct damage;')]+'choke += 5.0f*fDeltaTime;\n'+air[air.index('m_fDamageTime -='):]
 (out/'air.inc').write_text(constants+air.replace('IsMultiplayerGame()', 'false'))
+
+# Trigger scheduling. The local server supplies time, random values, touch
+# notifications and a frame queue in place of ILTServer.
+triggers=(game/'ObjectDLL/Trigger.cpp').read_text(encoding='latin1')
+timed=method(triggers,'LTBOOL Trigger::Update(')
+timed=timed[timed.index('if (m_bTimedTrigger)'):timed.index('// Attach the trigger')]
+touch=method(triggers,'void Trigger::ObjectTouch(')
+touch=touch[touch.index('if (fTime >= m_fLastTouchTime'):touch.rindex('}')]
+delay=method(triggers,'void Trigger::UpdateDelayingActivate(')
+delay=delay[delay.index('if (!m_bDelayingActivate)'):delay.rindex('}')]
+for name,body in [('timed',timed),('touch',touch),('delay',delay)]:
+    (out/('trigger_'+name+'.inc')).write_text(body.replace('LTFLOAT fTime = g_pLTServer->GetTime();','')
+        .replace('DoTrigger(LTNULL, LTFALSE)','request(fTime,locked)')
+        .replace('DoTrigger(hObj, LTTRUE)','accepted=true')
+        .replace('GetRandom(', 'random.range(').replace('Activate();','due=true;')
+        .replace('SetNextUpdate(0.001f);','return;').replace('LTTRUE','true').replace('LTFALSE','false'))
