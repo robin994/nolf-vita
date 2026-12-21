@@ -1,6 +1,10 @@
 # NOLF 1 per PS Vita
 
-La build 00.24 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
+La build 00.25 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
+
+## Coperture nella 00.25
+
+Le guardie possono raggiungere e riservare le coperture e le postazioni di tiro dei livelli PC. Aggiornare insieme il VPK e i dati EVTL e ABCB. [Prove e limiti](docs/mission-0025.txt)
 
 ## Personaggi nella 00.24
 
@@ -135,7 +139,7 @@ L'importatore verifica lo SHA-256 dello ZIP e preserva i sorgenti in upstream/no
 
 Con i dati GOTY già convertiti e il VPK compilato, `python3 -B port/package_update.py` crea e verifica il pacchetto locale della 00.16.
 
-Per aggiornare dalle versioni dalla 00.08 alla 00.23 installare il VPK della 00.24 e unire data/NOLF10001 dell’archivio di aggiornamento a ux0:data/NOLF10001, sostituendo i file omonimi. Sono necessari i nuovi file cast.bin e poses.bin insieme agli eventi, alla geometria, alle collisioni delle 57 scene EVTK e ai campioni PCM, incluso SPEARGUN. Da versioni precedenti o per una nuova installazione eseguire la conversione completa. Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
+Per aggiornare dalle versioni dalla 00.08 alla 00.24 installare il VPK della 00.25 e unire data/NOLF10001 dell’archivio di aggiornamento a ux0:data/NOLF10001, sostituendo i file omonimi. Sono necessari i nuovi file cast.bin e poses.bin insieme agli eventi, alla geometria, alle collisioni delle 57 scene EVTL e ai campioni PCM, incluso SPEARGUN. Da versioni precedenti o per una nuova installazione eseguire la conversione completa. Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
 
 ## Comandi
 

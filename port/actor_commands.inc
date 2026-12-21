@@ -35,7 +35,7 @@ void relocate(Actor& a,const string& name){
         server.placeHuman(&point);
     }
     if(server.m_bPosDirty && a.model!=21)world->placeHuman(a.pos,45);
-    a.goal=a.home=a.pos;
+    a.tactic={};a.goal=a.home=a.pos;
     a.path.clear();a.pursuit.clear();a.patrol.steps.clear();a.patrol.interrupt();
     a.turn={};a.doorState=0;a.searchPlanned=false;
     a.investigate=a.search=a.visionCheck=a.stimulation=0;

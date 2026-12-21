@@ -1,0 +1,39 @@
+00.25 · Coperture e postazioni di tiro
+
+EVTL conserva i parametri dei nodi tattici per le 57 scene generiche.
+Nei DAT GOTY ci sono 1348 nodi con una modalità di copertura in 34 scene
+e 192 postazioni di tiro. La conversione legge angolo, raggio, distanza
+minima della minaccia, reazioni ai danni, scadenze e comandi. I cinque
+profili Brain condividono gli intervalli di AIBUTES.TXT. La permanenza in
+copertura dura da 1 a 2 secondi, l'esposizione da 5 a 7 secondi e l'attacco
+da una postazione da 2 a 4 secondi.
+
+Le routine GetCoverStatus e GetVantageStatus di CAINode e le due ricerche
+di CAINodeMgr sono compilate dai sorgenti PC. Le richieste arrivano da
+ATTACKFROMCOVER, ATTACKFROMVANTAGE, dal primo avvistamento e dalle reazioni
+di gruppo supportate. DEST può indicare una copertura specifica. Le guardie
+vive prenotano un nodo solo dopo aver trovato una rotta. La navigazione
+riusa la gestione delle collisioni e delle porte delle pattuglie. La posa
+accovacciata 1crguai viene campionata per il modello della guardia e la
+Walther dal socket RightHand. Il formato delle pose diventa ABCB.
+
+Limiti
+La gestione degli stati è locale. Le uscite laterali usano un passo stimato
+di 48 unità e non ancora lo spostamento dei fotogrammi originali. Rotolate,
+tiro alla cieca, interazioni con gli oggetti di copertura, aumento dei punti
+vita e varianti delle reazioni restano incompleti. La sagoma accovacciata è
+approssimata. Le quattro scene M01 mantengono EVT3 e le proprie routine.
+
+Prove host
+Lo script alert2 del DAT M05S03 attiva stairboy a sbTP. La guardia seleziona
+Nvantage2, esegue sei passi di navigazione e raggiunge (8512, -35, 4544).
+Due attori di test collocati presso 2cover2 chiedono la medesima copertura.
+Il primo si accovaccia e torna esposto. Il secondo prende un nodo alternativo
+e può prenotare il primo nodo dopo REMOVE. Il giocatore resta all'ingresso.
+
+./test.sh completato con ASan e UBSan, 26 mesh e 80 clip verificate.
+Release ATTRIBUTE2=12, PROFILE e NOLF_VERIFY disattivati. Eseguibile e
+3014 file aggiornati verificati nel profilo isolato di Vita3K. Il tour ha
+caricato 61 scene uniche con loaded=1, active=1 e gl=0. Restano 1591
+messaggi Unhandled EXC_BAD_ACCESS. Tour disattivato. Nessuna prova manuale,
+verifica visiva delle pose o profilazione.

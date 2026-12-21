@@ -31,6 +31,11 @@ struct SenseMember {
         a.stimulation=std::max(.5f,a.stimulation);
         bool attack=starts(action,"attack") || starts(action,"draw weapon and attack");
         if(attack)a.target="player";
+        bool vantage=starts(action,"attack from vantage");
+        if(vantage || starts(action,"attack from cover")){
+            a.lastSeen=goal;
+            if(tactics::choose(a,vantage,goal))return;
+        }
         if(!attack && action!="sound alarm" && !starts(action,"investigate") && action!="check body and stay")return;
         auto& sense=a.bodySense;
         if(!sense.alarm.empty())return;

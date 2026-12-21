@@ -38,16 +38,16 @@ void updateSpears(float dt){
         auto at=[&](float t){return Point{dart.pos.x+t*dart.dir.x,dart.pos.y+t*dart.dir.y,dart.pos.z+t*dart.dir.z};};
         float nearest=travel;
         Actor* victim=nullptr;
-        auto intersects=[&](Point center){
+        auto intersects=[&](Point center,bool duck=false){
             walk::Leaf box{};
             box.data.solid=true;
-            box.data.box={{center.x-12,center.y-45,center.z-12},{center.x+12,center.y+41,center.z+12}};
+            box.data.box={{center.x-12,center.y-45,center.z-12},{center.x+12,center.y+(duck?14:41),center.z+12}};
             float part;
             if(!box.intersects(dart.pos,at(nearest),&part))return false;
             nearest*=part;return true;
         };
         bool player=dart.hostile && intersects({cam[0],cam[1],cam[2]});
-        if(!dart.hostile)for(auto& a:s.actors)if(a.hp && intersects(a.pos))victim=&a;
+        if(!dart.hostile)for(auto& a:s.actors)if(a.hp && intersects(a.pos,a.tactic.duck))victim=&a;
         auto end=at(nearest);
         if(!world->visible(dart.pos,end)){dart.life=0;continue;}
         if(player){

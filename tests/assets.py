@@ -77,7 +77,7 @@ def scene(path):
 
 def cast():
     with (root/'poses.bin').open('rb') as f,(root/'cast.bin').open('rb') as mesh:
-        assert f.read(4)==b'ABCA'
+        assert f.read(4)==b'ABCB'
         for i in range(26):
             nv,a,b=fields(mesh,'3I')
             assert 0<nv<=4096 and 0<a+b<=8192
@@ -89,7 +89,7 @@ def cast():
                 mesh.seek(size-8,1)
             if i==25:continue
             assert fields(f,'I')==(nv,)
-            for _ in range(4 if i in (0,3,21) else 3):
+            for _ in range(5 if i==3 else 4 if i in (0,21,23) else 3):
                 n,=fields(f,'I')
                 times=fields(f,f'{n}I')
                 assert 2<=n<=512 and times[0]==0 and times[-1]>0 and tuple(sorted(times))==times
@@ -97,7 +97,7 @@ def cast():
                 assert len(poses)==3*n*nv and np.isfinite(poses).all()
                 assert np.abs(poses).max()<256
         assert not f.read(1) and not mesh.read(1)
-        print('26 meshes, 78 clips verified')
+        print('26 meshes, 80 clips verified')
 
 
 if __name__=='__main__':

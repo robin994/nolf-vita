@@ -66,7 +66,14 @@ struct Actor {
     BodySense bodySense;
     Hearing hearing;
     int senseGroup=-1;
-    bool reacted=false;
+    unsigned sightTactic=0;
+    bool sightReacted=false,reacted=false;
+    struct Tactic {
+        int node=-1,health=0;
+        bool vantage=false,duck=false,open=false,starting=true;
+        float timer=0,elapsed=0,coverTime=0,openTime=0;
+        Patrol path;
+    } tactic;
     struct Turn {float start=0,delta=0,elapsed=0,duration=0;} turn;
     Point bodyPosition()const{return {pos.x,pos.y-36,pos.z};}
     bool hostile() const {return model==0 || model==3 || model==21;}

@@ -165,7 +165,7 @@ static void device_actions(const std::string& dir,walk::Collision& map){
     unsigned char header[173];
     f=fopen((dir+"M10S01.evt").c_str(),"rb");
     assert(f && fread(header,sizeof header,1,f));fclose(f);
-    assert(!memcmp(header,"EVTK",4));
+    assert(!memcmp(header,"EVTL",4));
     header[169]&=15; // Device fixture excludes the mandatory underwater loadout.
     {
         f=tmpfile();
@@ -214,7 +214,7 @@ static void device_actions(const std::string& dir,walk::Collision& map){
             put(walk::Point{110,45,40});put(0.f);put(1u);put(unsigned(alarm));
             put(0);put(walk::Point{});put(0u);
             if(alarm){put((unsigned char)0);text("msg player (objective add 5996)");}
-            else text("bell");
+            else {text("bell");put((unsigned char)0);}
         }
         rewind(f);
         float view[]={0,45,0,0};
@@ -645,14 +645,49 @@ int main(){
             assert(guard->pos.x==8320 && fabsf(guard->pos.y+83)<.001f && guard->pos.z==4352 && guard->senses && guard->target=="player");
             assert(fabsf(guard->yaw-1.579523f)<.001f);
             assert(camera[0]==x && camera[1]==y && camera[2]==z);
+            fprintf(stderr,"M05S03 vantage node %d, steps %zu\n",guard->tactic.node,guard->tactic.path.steps.size());
+            assert(guard->tactic.node>=0 && guard->tactic.vantage);
+            auto first=guard->tactic.node;
+            for(int j=0;j<180 && guard->tactic.node==first && !guard->tactic.path.arrived;j++)
+                mission::frame(.05f,0,false,false,false,false);
+            fprintf(stderr,"M05S03 vantage arrival %d at %.1f %.1f %.1f\n",guard->tactic.node,guard->pos.x,guard->pos.y,guard->pos.z);
+            assert(guard->tactic.path.arrived && guard->tactic.node==first);
+            assert(fabsf(guard->pos.x-8512)<2 && fabsf(guard->pos.z-4544)<2);
+            float startYaw=guard->yaw;
             script::receive("stairboy","senses 0");
             script::receive("stairboy","facedir 0,1,1");tick();
-            assert(guard->yaw>0 && guard->yaw<1);
-            tick();tick();assert(fabsf(guard->yaw)<.001f);
+            assert(guard->tactic.node<0);
+            float turnTime=(1-cosf(startYaw))*.25f+.00001f;
+            float delta=atan2f(-sinf(startYaw),cosf(startYaw));
+            assert(fabsf(guard->yaw-startYaw-delta*sqrtf(std::min(1.f,.125f/turnTime)))<.001f);
+            for(int j=0;j<4;j++)tick();
+            assert(cosf(guard->yaw)>.999999f);
             script::receive("stairboy","facetarget");
             for(int j=0;j<5;j++)tick();
             float expected=atan2f(x-guard->pos.x,z-guard->pos.z);
             assert(cosf(expected-guard->yaw)>.99999f);
+            // Isolated guard fixtures at the authored 2cover2 node. The
+            // player remains at the original scene entrance throughout.
+            for(auto name:{"cover_a","cover_b"}){
+                walk::Point here{8608,32,2272};
+                map.placeHuman(here,45);
+                s.actors.push_back({name,here,here,3,2});
+                script::receive(name,"targetplayer");
+                script::receive(name,"attackfromcover dest=2cover2");
+            }
+            tick();tick();
+            auto& firstGuard=s.actors[s.actors.size()-2];
+            auto& second=s.actors.back();
+            fprintf(stderr,"Cover reservation %d %d duck %d\n",firstGuard.tactic.node,second.tactic.node,firstGuard.tactic.duck);
+            assert(firstGuard.tactic.node>=0 && firstGuard.tactic.duck && second.tactic.node!=firstGuard.tactic.node);
+            int reserved=firstGuard.tactic.node;
+            for(int j=0;j<20 && firstGuard.tactic.duck;j++)tick();
+            assert(firstGuard.tactic.open && !firstGuard.tactic.duck);
+            script::receive("cover_a","remove");
+            script::receive("cover_b","attackfromcover dest=2cover2");
+            tick();
+            assert(!firstGuard.hp && second.tactic.node==reserved);
+            assert(camera[0]==x && camera[1]==y && camera[2]==z);
         }
         if(path.find("M06S03")!=std::string::npos){
             assert(map.body.swimming && s.scuba && s.air==100 && s.actors.size()==10);

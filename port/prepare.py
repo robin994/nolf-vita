@@ -265,3 +265,11 @@ human_header=(game/'ObjectDLL/AIHuman.h').read_text(encoding='latin1')
 interp=next(line for line in human_header.splitlines() if 'GetRotationInterpolation(' in line)
 threshold=next(line for line in utils.splitlines() if 'const LTFLOAT c_fFacingThreshhold' in line)
 (out/'ai_turn.inc').write_text(threshold+'\n'+interp+'\nvoid begin(float fDpForward){\n'+timing+'}\n')
+
+# Use the PC eligibility tests and nearest unlocked node searches verbatim.
+node_src=(game/'ObjectDLL/AINode.cpp').read_text(encoding='latin1')
+(out/'tactical_nodes.inc.generated').write_text(
+    method(node_src,'CoverStatus CAINode::GetCoverStatus(')+
+    method(node_src,'VantageStatus CAINode::GetVantageStatus(')+
+    method(nodes,'CAINode* CAINodeMgr::FindNearestCoverFromThreat(')+
+    method(nodes,'CAINode* CAINodeMgr::FindNearestVantageToThreat('))

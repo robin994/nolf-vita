@@ -18,7 +18,7 @@ struct Patrol {
     float m_fWaitTimer=0,stalled=0;
     bool arrived=false,moving=false,interrupted=false,waitingForRoute=false;
     unsigned arrivals=0;
-    void update(Actor&,float);
+    void update(Actor&,float,bool single=false);
     void retryRoute(){
         if(waitingForRoute){
             waitingForRoute=false;

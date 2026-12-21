@@ -68,7 +68,7 @@ void publish(const std::vector<Actor>& actors){
         IMessageWrite msg;
         sender.WriteObjectID(&msg,&ids[i]);
         static_assert(std::is_trivially_copyable_v<Entity>);
-        Entity update{msg.id,a.pos,a.goal,a.model,a.hp,a.burst.animation,a.yaw,a.assassin,a.patrol.moving,a.body,a.deathTime};
+        Entity update{msg.id,a.pos,a.goal,a.model,a.hp,a.burst.animation,a.yaw,a.assassin,a.patrol.moving,a.body,a.deathTime,a.tactic.duck};
         Entity copy{};
         if(!local::send(true,&update,sizeof(update)) ||
            !local::receive(false,&copy,sizeof(copy))){reset();return;}

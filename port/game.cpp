@@ -351,6 +351,7 @@ void acquire(int id){
     }
 }
 #include "gadget_runtime.inc"
+#include "tactical_nodes.inc"
 #include "actor_commands.inc"
 void dispatch(const string& n,const string& m){
     for(auto& camera:s.cameras)if(camera.name==n)camera.message(m);
@@ -498,19 +499,32 @@ void dispatch(const string& n,const string& m){
         if(o && (starts(n,"cleaner") || starts(n,"senemy") || starts(n,"hostage") || starts(n,"charge")))
             add(n,o->h.pos,starts(n,"hostage")?6:3);
     }else if(auto a=actor(n)){
+        if(m=="idle" || m=="attack" || m=="chase" || starts(m,"search") || starts(m,"goto ") ||
+           starts(m,"patrol ") || m=="remove" || m=="senses 0" || m=="senses false")a->tactic={};
         if(starts(m,"teleport ")){relocate(*a,m.substr(9));return;}
         if(starts(m,"face") && faceCommand(*a,m))return;
         if(starts(m,"patrol "))patrolCommand(*a,m);
         if(m=="idle")a->patrol={};
         auto dest=m.find("dest=");
-        if(dest!=string::npos)route(*a,m.substr(dest+5));
+        if(dest!=string::npos && !starts(m,"attackfrom"))route(*a,m.substr(dest+5));
         if(starts(m,"goto pts="))route(*a,m.substr(9));
         if(m=="targetplayer")a->target="player";
+        bool cover=m=="attackfromcover" || starts(m,"attackfromcover ");
+        bool vantage=m=="attackfromvantage" || starts(m,"attackfromvantage ");
         if(a->hostile() && a->target=="player" &&
-           (m=="attack" || m=="chase" || m=="search" || starts(m,"search "))){
+           (cover || vantage || m=="attack" || m=="chase" || m=="search" || starts(m,"search "))){
             a->bodySense.alarm.clear();a->bodySense.stayOnArrival=a->bodySense.staying=false;
             a->lastSeen=eye();a->search=3;a->visionCheck=0;
             a->searchPlanned=false;a->pursuit.clear();
+            if(cover || vantage){
+                string named;
+                if(cover && dest!=string::npos){
+                    named=m.substr(dest+5);
+                    named=named.substr(0,named.find_first_of(" \t"));
+                }
+                a->sightReacted=true;
+                tactics::choose(*a,vantage,{cam[0],cam[1],cam[2]},named);
+            }
         }
         if(starts(m,"target "))a->target=m.substr(7);
         if(starts(m,"senses ")){a->senses=m!="senses 0" && m!="senses false";a->stimulation=0;
@@ -776,6 +790,7 @@ void shoot(float pitch){
     const client::Entity* candidate=nullptr;
     for(auto& a:client::entities())if(a.hp){
         for(int y:{-21,0,23}){
+            if(a.duck && y>0)continue;
             Point q={a.pos.x,a.pos.y+y,a.pos.z};
             float x=q.x-p.x,h=q.y-p.y,z=q.z-p.z;
             float t=x*dir.x+h*dir.y+z*dir.z;
@@ -992,6 +1007,7 @@ void think(Actor& a,float dt){
     a.burst.cooldown=std::max(0.f,a.burst.cooldown-dt);
     a.burst.reload=std::max(0.f,a.burst.reload-dt);
     a.burst.animation=std::max(0.f,a.burst.animation-dt);
+    if(a.tactic.node>=0 && tactics::update(a,dt))return;
     if(!a.seesPlayer || !a.bodySense.alarm.empty()){
         sense.DecreaseStimulation(dt,1);
         noticeBody(a,muzzle,dt,sample);
@@ -1042,6 +1058,10 @@ void think(Actor& a,float dt){
     }
     sense.IncreaseStimulation(dt,1);
     if(!sense.IsAlert()){a.patrol.update(a,dt);return;}
+    if(a.sightTactic && !a.sightReacted && a.tactic.node<0){
+        a.sightReacted=true;a.target="player";
+        if(tactics::choose(a,a.sightTactic==2,{cam[0],cam[1],cam[2]}))return;
+    }
     if(a.hearsCoin && a.investigate>0){a.investigate=0;a.goal=a.pos;}
     a.bodySense.stayOnArrival=a.bodySense.staying=false;
     a.patrol.interrupt();
@@ -1123,6 +1143,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
     bool restore=saved || entry!=script::Entry::Fresh;
     if(restore && (!incoming.valid() || incoming.scene!=unsigned(scene)))return false;
     cam=camera;world=&map;tracks.clear();objects.clear();counters.clear();queue.clear();script::reset(incoming.goals);resetShots();
+    tactics::nodes.clear();tactics::random={};
     client::reset();
     s={};lockRandom={};triggerRandom={};triggerTime=0;scheduled.clear();
     if(scene==52){
@@ -1131,7 +1152,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
     }
     s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && (magic[3]<'A' || magic[3]>'K')))return false;
+    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && (magic[3]<'A' || magic[3]>'L')))return false;
     unsigned gunCount=magic[3]>='I'?5:magic[3]>='6'?4:2;
     if(fread(guns,sizeof(Gun),gunCount,f)!=gunCount)return false;
     if(magic[3]>='H')for(unsigned j=0;j<gunCount;j++){
@@ -1229,6 +1250,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
             if(starts(h.type,"AI_BAD_")){
                 if(scene==52 && magic[3]>='6')allowed=511;
                 else if(magic[3]>='C')allowed|=Investigate;
+                if(magic[3]>='L')allowed|=1536;
             }
             if(!fread(&o.dims,12,1,f) || !fread(&o.flags,4,1,f) || (o.flags&~allowed))return false;
             for(float d:{o.dims.x,o.dims.y,o.dims.z})if(!(d>=0 && d<100000))return false;
@@ -1243,6 +1265,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
             if(timed || t.m_fSendDelay>0)scheduled.push_back(objects.size());
         }
         if(magic[3]>='G' && !strcmp(h.type,"AINode") && !readText(f,o.useObject))return false;
+        if(magic[3]>='L' && !strcmp(h.type,"AINode") && !tactics::read(f,h))return false;
         if(!strcmp(h.type,"Alarm")){
             unsigned char usable;
             if(magic[3]<'G' || h.count>1 || !fread(&usable,1,1,f) || usable>1)return false;
@@ -1437,7 +1460,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
                 guard.yaw=o.h.yaw;
                 guard.bodySense=o.bodySense;guard.hearing=o.hearing;
                 guard.vision=o.vision;guard.hearsCoin=o.flags&Investigate;
-                guard.senses=o.vision.active;
+                guard.senses=o.vision.active;guard.sightTactic=(o.flags>>9)&3;
                 if(!o.patrol.empty())patrolCommand(guard,o.patrol);
             }else if(!o.patrol.empty() && !(o.flags&4) && starts(type,"AI_")){
                 if(s.actors.size()>=128)return false;

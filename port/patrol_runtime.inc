@@ -1,9 +1,9 @@
 // Adapt CAIHumanStatePatrol to the local path, frame and door services.
 namespace mission {
-void Patrol::update(Actor& a,float dt){
+void Patrol::update(Actor& a,float dt,bool single){
     moving=false;
     const int m_cNodes=int(nodes.size());
-    if(m_cNodes<2 || waitingForRoute)return;
+    if(m_cNodes<(single?1:2) || waitingForRoute)return;
     using CAINode=Node;
     using LTBOOL=bool;
     constexpr bool LTTRUE=true,LTFALSE=false;
@@ -142,6 +142,7 @@ void Patrol::update(Actor& a,float dt){
             ++p.arrivals;
         }
     } service{a,*this,dt};
+    if(single){service.Update();return;}
     auto m_pStrategyFollowPath=&service;
     auto GetAI=[&](){return &service;};
     auto NextOr=[&](const char* state){service.ChangeState(state);};

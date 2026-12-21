@@ -77,16 +77,16 @@ struct Clip {
     std::vector<unsigned> times;
     std::vector<float> positions;
 };
-static Clip clips[26][4];
+static Clip clips[26][5];
 static unsigned vertices[26];
 static bool load_poses(FILE* f){
     char magic[4];
-    if(!fread(magic,4,1,f)||memcmp(magic,"ABCA",4))return false;
+    if(!fread(magic,4,1,f)||memcmp(magic,"ABCB",4))return false;
     size_t budget=24*1024*1024;
     for(int id=0;id<25;id++){
         unsigned n;
         if(!fread(&n,4,1,f)||n!=vertices[id])return false;
-        for(int motion=0;motion<((id==0 || id==3 || id==21)?4:3);motion++){
+        for(int motion=0;motion<(id==3?5:(id==0 || id==21 || id==23)?4:3);motion++){
             auto& clip=clips[id][motion];
             unsigned count;
             if(!fread(&count,4,1,f)||count<2||count>512||count*n*12>budget)return false;
@@ -397,12 +397,13 @@ static void draw(){
     for(auto& a:mission::client::entities())if(a.hp && mission::distance(a.pos,mission::eye())<4000){
         int motion=a.walking || mission::distance(a.pos,a.goal)>=1 ? 1 : a.hostile() && a.timer>0 && !a.assassin ? 2 : 0;
         float clock=motion==2?.30f-a.timer:s.time+fabsf(a.pos.x)*.0001f;
+        if(a.duck && a.model==3)motion=4;
         pose(a.model,motion,clock);
         glPushMatrix();glTranslatef(a.pos.x,a.pos.y,a.pos.z);
         glRotatef(a.yaw*57.29578f,0,1,0);drawMesh(a.model);
         if(a.hostile()){
             int held=a.model==0?22:a.model==21?24:23;
-            pose(held,motion,clock);drawMesh(held);
+            pose(held,motion==4?3:motion,clock);drawMesh(held);
         }
         glPopMatrix();
     }

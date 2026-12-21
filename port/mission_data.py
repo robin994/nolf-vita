@@ -17,7 +17,7 @@ def actors(index, out):
            'MOROCCANAGENT_ACTION','WALTHER','DRAGUNOV','FEMALEBYSTANDER_ACTION','MALEBYSTANDER_STYLE6','S&W','DELISLE','MALEBYSTANDER_STYLE4','UNITYAGENT_ACTION',
            'BARRET','COIN','DECAY','LIGHTER','CODEDEC','CODEDEC2','CAMERADIS','BUCKLEZIP','SPEARGUN','FROGMAN_ACTION']
     with (out/'cast.bin').open('wb') as f, (out/'poses.bin').open('wb') as anim:
-        anim.write(b'ABCA')
+        anim.write(b'ABCB')
         for actor in names:
             weapon=actor in ('WALTHER','DRAGUNOV','S&W','DELISLE','BARRET','COIN','DECAY','LIGHTER','CODEDEC','CODEDEC2','CAMERADIS','BUCKLEZIP','SPEARGUN')
             if weapon:
@@ -35,6 +35,7 @@ def actors(index, out):
                     prefix='2' if actor.startswith('OVERCOAT') else '1'
                     clips=[prefix+s for s in ('stguai','strugd','stgufi')]
             if actor in ('OVERCOATAGENT_ACTION','MOROCCANAGENT_ACTION','FROGMAN_ACTION'):clips.append('dt')
+            if actor=='MOROCCANAGENT_ACTION':clips.append('1crguai')
             src=rez.read(index[path])
             skeleton=Skeleton(src)
             bindings=[]
@@ -75,7 +76,9 @@ def actors(index, out):
             points=np.ones((4,nv),dtype='f4')
             points[:3]=np.array(list(struct.iter_unpack('<3f12x',blob[20:20+24*nv]))).T
             anim.write(struct.pack('<I',nv))
-            for clip in [prefix+s for s in ('stguai','strugd','stgufi')]:
+            held=[prefix+s for s in ('stguai','strugd','stgufi')]
+            if gun=='WALTHER':held.append('1crguai')
+            for clip in held:
                 times=base.clips[clip][0]
                 frames=base.matrices(clip)[bone]@local@points
                 anim.write(struct.pack('<I',len(times)))
@@ -149,6 +152,13 @@ def logic(index,out):
     near=float(re.search(r'(?m)^NoFOVDistance\s*=\s*([\d.]+)',attributes)[1])
     death_delay=float(re.search(r'(?im)^SeeAllyDeathReactionDelay\s*=\s*([0-9.]+)',attributes)[1])
     fire_delay=float(re.search(r'(?im)^HearEnemyWeaponFireReactionDelay\s*=\s*([0-9.]+)',attributes)[1])
+    # The five GOTY brains share the same cover and vantage intervals.
+    intervals=[]
+    for field in ('CoverCoverTime','CoverCoverTimeRandom','CoverUncoverTime',
+                  'CoverUncoverTimeRandom','VantageAttackTime','VantageAttackTimeRandom'):
+        values=set(map(float,re.findall(r'(?im)^AttackFrom'+field+r'\s*=\s*([\d.]+)',attributes)))
+        if len(values)!=1:raise ValueError(field)
+        intervals.append(values.pop())
     hearing={}
     death_sight={}
     sight={}
@@ -184,7 +194,7 @@ def logic(index,out):
         data=rez.read(index['WORLDS/'+level+'.DAT'])
         with (out/(level+'.evt')).open('wb') as f:
             guns=weapons(index,generic)
-            f.write(b'EVTK'+guns[4:]+bytes(loadouts[level]) if generic else guns)
+            f.write(b'EVTL'+guns[4:]+bytes(loadouts[level]) if generic else guns)
             placed=list(objects(data))
             if generic:
                 ai_doors=[o['Name'].lower().encode('latin1') for o in placed
@@ -298,6 +308,10 @@ def logic(index,out):
                 f.write(struct.pack('<i',limit))
                 if generic:
                     bits=int(bool(o.get('Locked')))|2*int(bool(o.get('PlayerTriggerable')))|4*int(bool(o.get('Hidden')))
+                    if tag.startswith('AI_BAD_'):
+                        reaction=o.get('ISE','').lower()
+                        if reaction.startswith('attack from cover'):bits|=512
+                        if reaction.startswith('attack from vantage'):bits|=1024
                     if tag=='TeleportPoint' and o.get('MoveToFloor',True):bits|=8
                     if tag.startswith('AI_BAD_') and o.get('IHEDisturbance')=='Investigate and return':
                         bits|=128
@@ -316,6 +330,18 @@ def logic(index,out):
                             ('SendDelay','TriggerDelay','MinTriggerTime','MaxTriggerTime')),bool(o.get('TimedTrigger'))))
                     if tag=='AINode':
                         keyframes.text(f,o.get('UseObject','').lower())
+                        modes=(o.get('Duck'),o.get('BlindFire'),o.get('1WayStep') or o.get('1WayRoll'),
+                               o.get('2WayStep') or o.get('2WayRoll'),o.get('Vantage'))
+                        flags=sum(1<<j for j,enabled in enumerate(modes) if enabled)
+                        f.write(bytes([flags]))
+                        if flags:
+                            for kind in ('Cover','Vantage'):
+                                f.write(struct.pack('<3fB',o[kind+'Radius'],o[kind+'ThreatRadius'],
+                                    o[kind+'Fov'],o['Ignore'+kind+'Dir']))
+                                keyframes.text(f,o[kind+'ThreatRadiusReaction'].strip().lower())
+                                keyframes.text(f,o[kind+'DamageCmd'].strip().lower())
+                            f.write(struct.pack('<7f',o['CoverTimeout'],*intervals))
+                            keyframes.text(f,o['CoverTimeoutCmd'].strip().lower())
                     if tag=='ZipHook':
                         f.write(struct.pack('<4f',*(d*scale for d,scale in zip(hook,o['Scale'])),speed))
                     if tag=='SecurityCamera':
