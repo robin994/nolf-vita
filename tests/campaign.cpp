@@ -1,5 +1,6 @@
 #include "campaign.hpp"
 #include "checkpoint.hpp"
+#include "replication.hpp"
 #include <unistd.h>
 #include "action.hpp"
 #include "levels.inc"
@@ -136,6 +137,10 @@ static void scanner_contract(){
     for(int i=0;i<12;i++)assert(!c.update(.125f,front,world));
     assert(c.update(.125f,front,world) && c.m_eState==c.eStateDetected);
     assert(!c.update(.125f,front,world));
+    c.message("reset");
+    std::vector<walk::Point> bodies{front};
+    for(int i=0;i<12;i++)assert(!c.update(.125f,{0,0,-200},world,&bodies));
+    assert(c.update(.125f,{0,0,-200},world,&bodies));
     c.message("reset");c.message("gadget 14");
     for(int i=0;i<48;i++)assert(!c.update(.125f,front,world));
     assert(c.disabled && c.m_eState!=c.eStateDetected);
@@ -156,7 +161,76 @@ static void device_actions(const std::string& dir,walk::Collision& map){
     unsigned char header[120];
     f=fopen((dir+"M10S01.evt").c_str(),"rb");
     assert(f && fread(header,sizeof header,1,f));fclose(f);
-    assert(!memcmp(header,"EVTF",4));
+    assert(!memcmp(header,"EVTG",4));
+    {
+        f=tmpfile();
+        assert(f && fwrite(header,sizeof header,1,f));
+        auto put=[&](auto v){assert(fwrite(&v,sizeof v,1,f));};
+        auto text=[&](std::string value){
+            put((unsigned short)value.size());
+            assert(fwrite(value.data(),value.size(),1,f));
+        };
+        put((unsigned short)0);
+        for(bool alarm:{false,true}){
+            char name[48]="node",type[40]="AINode";
+            if(alarm){strcpy(name,"bell");strcpy(type,"Alarm");}
+            assert(fwrite(name,sizeof name,1,f) && fwrite(type,sizeof type,1,f));
+            put(walk::Point{110,45,40});put(0.f);put(1u);put(unsigned(alarm));
+            put(0);put(walk::Point{});put(0u);
+            if(alarm){put((unsigned char)0);text("msg player (objective add 5996)");}
+            else text("bell");
+        }
+        rewind(f);
+        float view[]={0,45,0,0};
+        assert(mission::begin(f,32,map,view));fclose(f);
+        auto& s=mission::s;
+        s.gun=0;s.weapons=1;s.ammo[0]=4;
+        s.actors.push_back({"victim",{0,45,55},{0,45,55},3,1});
+        s.actors.push_back({"witness",{-90,45,55},{-90,45,55},3,2});
+        s.actors.push_back({"removed",{120,45,120},{120,45,120},3,2});
+        auto& witness=s.actors[1];
+        witness.yaw=1.5707963f;
+        witness.vision.enabled=false;
+        witness.bodySense.radius=500;witness.bodySense.delay=.3f;
+        witness.bodySense.first="sound alarm";
+        auto tick=[](){mission::frame(.05f,0,false,false,false,false);};
+        walk::Leaf wall{};
+        wall.data.solid=true;wall.data.box={{-44,0,20},{-42,150,90}};
+        map.doors.push_back(wall);
+        script::receive("removed","remove");
+        assert(mission::frame(.05f,0,true,false,false,false)==0);
+        assert(s.actors[0].body && !s.actors[2].body && !s.actors[2].hp);
+        mission::client::publish(s.actors);
+        assert(mission::client::entities()[0].body && !mission::client::entities()[2].body);
+        for(int i=0;i<12;i++)tick();
+        assert(!witness.bodySense.pending && witness.bodySense.seen.none());
+        map.doors.pop_back();
+        for(int i=0;i<4;i++)tick();
+        assert(witness.bodySense.pending && !script::has(5996));
+        for(int i=0;i<6;i++)tick();
+        assert(witness.bodySense.seen.test(0) && witness.bodySense.alarm=="bell");
+        assert(!script::has(5996));
+        for(int i=0;i<120 && !script::has(5996);i++)tick();
+        assert(script::has(5996) && witness.pos.x>58);
+        script::objective("remove",5996);
+        script::receive("bell","activate");tick();
+        assert(!script::has(5996));
+        // A second witness must investigate the body, not the unseen player.
+        s.actors.push_back({"second",{-100,45,55},{-100,45,55},3,2});
+        auto& second=s.actors.back();
+        second.vision.enabled=false;second.yaw=1.5707963f;
+        second.bodySense.radius=500;second.bodySense.delay=.3f;
+        second.bodySense.first="nothing";second.bodySense.normal="investigate and search";
+        for(int i=0;i<10;i++)tick();
+        assert(second.bodySense.seen.count()==1 && second.search>0);
+        assert(second.lastSeen.z==55 && second.pos.x>-100 && !second.seesPlayer);
+        for(int i=0;i<100;i++)tick();
+        assert(!second.bodySense.pending && second.search<=0);
+        s.powder=true;
+        mission::frame(.05f,0,false,false,false,true);
+        assert(!s.actors[0].body && !s.powder);
+        fprintf(stderr,"Body sight delay, obstruction, alarm arrival, removal and decay verified\n");
+    }
     float camera[]={0,45,0,0};
     for(unsigned tool:{15,22,27}){
         f=tmpfile();
@@ -340,6 +414,12 @@ int main(){
         for(auto& hook:s.zip.hooks){
             float scale=path.find("M10S02")!=std::string::npos?2:1;
             assert(hook.speed==400 && hook.dims.x==17*scale && hook.dims.y==16*scale && hook.dims.z==17*scale);
+        }
+        if(path.find("M02S03")!=std::string::npos){
+            auto guard=std::find_if(s.actors.begin(),s.actors.end(),[](auto& a){return a.name=="enemy1";});
+            assert(guard!=s.actors.end() && guard->bodySense.radius>0);
+            assert(guard->bodySense.first=="sound alarm" && guard->bodySense.normal=="investigate and search");
+            assert(fabsf(guard->bodySense.delay-.3f)<.001f);
         }
         if(path.find("M13S02")!=std::string::npos){
             // The chapter issues a Zipcord but GameStartPoint strips it on entry.
@@ -784,6 +864,12 @@ int main(){
             script::receive("cinema4","on");
             choose(0);awaitVoice(12564);awaitVoice(12565);
             awaitVoice(12570);
+        }
+        if(path.find("M02S03")!=std::string::npos){
+            auto guard=std::find_if(s.actors.begin(),s.actors.end(),[](auto& a){return a.name=="enemy1";});
+            assert(guard!=s.actors.end() && guard->bodySense.radius>0);
+            assert(guard->bodySense.first=="sound alarm" && guard->bodySense.normal=="investigate and search");
+            assert(fabsf(guard->bodySense.delay-.3f)<.001f);
         }
         if(path.find("M13S02")!=std::string::npos){
             script::receive("insult1","on");

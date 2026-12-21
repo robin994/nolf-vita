@@ -207,3 +207,8 @@ scan=scan[:scan.index('if (pChar)')]+'alarm=true;\n'+scan[scan.index('m_bCanProc
 # Preserve CMoveMgr's stop radius, velocity normalization and release.
 pull=move[move.index('vel = m_vZipCordPos - myPos;'):]
 (out/'zipcord.inc').write_text(pull[pull.index('if (vel.Mag()'):pull.index('\n\t}',pull.index('vel *= m_fZipCordVel;'))]+'\n')
+
+# Keep the original body type and visibility gates against the local AI adapter.
+senses=(game/'ObjectDLL/AISense.cpp').read_text(encoding='latin1')
+body=method(senses,'LTBOOL CAISenseSeeAllyDeath::Update(')
+(out/'see_body.inc').write_text(body.replace('CAISenseSeeAllyDeath::',''))

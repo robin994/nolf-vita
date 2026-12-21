@@ -1,0 +1,43 @@
+00.20 · Corpi e reazioni delle guardie
+
+I colpi letali alle guardie registrano la morte sul server. L'ID replicato
+include presenza del corpo e tempo di morte. Un comando remove non crea
+un corpo. Per i modelli 0 e 3 il client usa la clip dt del BaseModel PC,
+poi conserva la posa finale. La polvere rimuove un corpo vicino e visibile
+con Croce se il giocatore la possiede. La scena didattica decayai mantiene
+la propria sequenza. Non sono ancora implementate le varianti di morte
+per localizzazione del colpo, la caduta sulle scale o il trasporto.
+
+EVTG aggiunge la distanza visiva e le reazioni ISADeath1st e ISADeath.
+La verifica usa CAISenseSeeAllyDeath::Update estratta da ObjectDLL, la
+visibilità BSP e il ritardo base di AIBUTES.TXT. Ogni guardia registra
+quali corpi ha già visto. La ricerca usa come meta la posizione del corpo.
+La risposta Sound alarm cerca il nodo UseObject più vicino collegato a
+un Alarm disponibile. Il messaggio viene inviato all'arrivo. Il comando
+di attivazione viene consumato una volta. I 56 Alarm nei DAT hanno anche
+il modello PC. Le telecamere possono rilevare corpi di guardie.
+
+Limiti
+La logica locale copre una parte delle reazioni, con priorità alla vista
+del giocatore. La ricerca e l'avvicinamento riusano il percorso locale.
+Restano da integrare i modificatori di consapevolezza del timer, l'udito
+dei rumori di morte, le animazioni di ispezione e pressione del pulsante,
+le chiamate vocali, le reazioni di gruppo complete e le altre fazioni.
+La prima reazione è tracciata per la vista dei corpi. Sul PC è condivisa
+tra più sensi. La polvere usa ancora una disponibilità booleana.
+
+Vita3K
+La release usa ATTRIBUTE2=12 con PROFILE e NOLF_VERIFY disattivati.
+Verificati eboot.bin e 3013 file dati nel profilo isolato. Il tour ha
+caricato 61 scene uniche con loaded=1, active=1 e gl=0. Nel log restano
+1591 messaggi Unhandled EXC_BAD_ACCESS. Tour disattivato. Nessuna prova
+manuale o profilazione. La campagna completa resta da verificare.
+
+Verifiche host
+M02S03 contiene la guardia enemy1 con Sound alarm, Investigate and search
+e ritardo base di 0,3 secondi. Una scena sintetica verifica l'uccisione,
+la replica del corpo, l'occlusione, il ritardo, l'arrivo al nodo prima
+dell'attivazione, il secondo osservatore che raggiunge il corpo senza
+conoscere la posizione del giocatore e la rimozione con polvere.
+La prova del sensore della telecamera usa un bersaglio fuori dal campo
+visivo e un corpo davanti all'obiettivo.

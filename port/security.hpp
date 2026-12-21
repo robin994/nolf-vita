@@ -64,14 +64,18 @@ struct SecurityCamera {
         return d>0 && d<range*range &&
             (x*sinf(m_fYaw)+z*cosf(m_fYaw))*cosf(pitch)-y*sinf(pitch)>=threshold*sqrtf(d);
     }
-    template<class World> bool update(float dt,walk::Point target,World& world){
+    template<class World> bool update(float dt,walk::Point target,World& world,const std::vector<walk::Point>* bodies=nullptr){
         if(tripped || m_eState==eStateOff || m_eState==eStateDestroyed)return false;
         delta=dt;
         UpdateRotation(this);
         if(disabled || m_eState==eStateDetected)return false;
         m_FocusTimer.left-=dt;
         alarm=false;
-        switch(scan(covers(target) && world.visible(pos,target))){
+        bool visible=covers(target) && world.visible(pos,target);
+        if(!visible && bodies)for(auto p:*bodies){
+            if(covers(p) && world.visible(pos,p)){visible=true;break;}
+        }
+        switch(scan(visible)){
         case DS_DETECTED:m_eState=eStateDetected;break;
         case DS_FOCUSING:
             if(m_eState!=eStateFocusing)previous=m_eState;

@@ -2,6 +2,7 @@
 #include "navigation.hpp"
 #include "commands.hpp"
 #include <string>
+#include <bitset>
 #include "combat.hpp"
 #include "security.hpp"
 #include "patrol.hpp"
@@ -11,6 +12,13 @@ struct Vision {
     float distance=1500,nearDistance=256;
     unsigned char enabled=1,active=1;
     bool covers(Point eye,Point target,float yaw,bool alert) const;
+};
+struct BodySense {
+    float radius=0,delay=0,remaining=0;
+    std::string first,normal,alarm;
+    std::bitset<128> seen;
+    unsigned subject=0;
+    bool pending=false,stayOnArrival=false,staying=false;
 };
 struct Actor {
     std::string name;
@@ -35,6 +43,10 @@ struct Actor {
     Vision vision;
     Patrol patrol;
     int doorState=0;
+    bool body=false;
+    float deathTime=0;
+    BodySense bodySense;
+    Point bodyPosition()const{return {pos.x,pos.y-36,pos.z};}
     bool hostile() const {return model==0 || model==3;}
 };
 enum class Gadget { None, Barrette, Coin, Powder, Lighter, Decoder, SpaceDecoder, Disabler, Zipcord };
@@ -50,6 +62,7 @@ struct Zipcord {
 };
 struct Session {
     std::vector<SecurityCamera> cameras;
+    std::vector<Point> visibleBodies;
     Zipcord zip;
     Gadget gadget=Gadget::None;
     int gadgetMotion=0;

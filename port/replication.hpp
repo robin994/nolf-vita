@@ -7,7 +7,8 @@ struct Entity {
     Point pos,goal;
     int model,hp;
     float timer,yaw;
-    bool assassin,walking;
+    bool assassin,walking,body;
+    float deathTime;
     bool hostile()const{return model==0 || model==3;}
 };
 void reset();

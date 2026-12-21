@@ -68,6 +68,9 @@ struct Object {
     string activation[2];
     bool activated=false;
     Vision vision;
+    BodySense bodySense;
+    string useObject;
+    bool playerUsable=false;
     string patrol,offCommand;
     int track=-1;
     unsigned char preserve=0;
@@ -105,7 +108,7 @@ Object* findObj(const string& name){
     return nullptr;
 }
 void fireObject(Object& o){
-    if(o.flags&1 || o.removed)return;
+    if(o.flags&1 || o.removed || (o.hits && !strcmp(o.h.type,"Alarm")))return;
     if(s.scene==52 && !strcmp(o.h.type,"Switch") && starts(o.h.name,"charge")){
         // A disarmed charge cannot count as a second device.
         if(o.hits)return;
@@ -375,6 +378,7 @@ void dispatch(const string& n,const string& m){
         auto counter=counters.find(n);
         if(counter!=counters.end())counter->second.TriggerMsg(nullptr,m.c_str());
     }
+    if(m=="activate")for(auto& o:objects)if(n==o.h.name && !strcmp(o.h.type,"Alarm"))fireObject(o);
     if(s.scene>4 && m=="activate" && actor(n)){
         if(auto obj=findObj(n))talk(*obj);
         return;
@@ -484,6 +488,7 @@ void dispatch(const string& n,const string& m){
         if(m=="targetplayer")a->target="player";
         if(a->hostile() && a->target=="player" &&
            (m=="attack" || m=="chase" || m=="search" || starts(m,"search "))){
+            a->bodySense.alarm.clear();a->bodySense.stayOnArrival=a->bodySense.staying=false;
             a->lastSeen=eye();a->search=3;a->visionCheck=0;
             a->searchPlanned=false;a->pursuit.clear();
         }
@@ -613,7 +618,7 @@ void interact(bool use,float pitch){
                     if(d<best && forward>d*.55f && world->visible(eye(),face)){closest=&o;best=d;}
                 }
             }
-            if(!strcmp(o.h.type,"Switch") || o.tool){
+            if(!strcmp(o.h.type,"Switch") || o.tool || (o.playerUsable && !o.hits)){
                 // Lock origins are inside the gate AABB. Aim for the
                 // exposed keyhole on its approach side, keeping walls solid.
                 if(o.tool){
@@ -630,8 +635,15 @@ void interact(bool use,float pitch){
             if(touch && !o.inside)fireObject(o);
             o.inside=touch;
         }
+        Actor* remains=nullptr;
+        if(s.powder)for(auto& a:s.actors)if(a.body){
+            auto p=a.bodyPosition();
+            float d=distance(eye(),p);
+            if(d<best && (p.x-cam[0])*sinf(cam[3])+(p.z-cam[2])*cosf(cam[3])>0 &&
+               world->visible(eye(),p)){best=d;remains=&a;}
+        }
         Point aim{sinf(cam[3])*cosf(pitch),sinf(pitch),cosf(cam[3])*cosf(pitch)};
-        float reach=closest?best:100;
+        float reach=(closest || remains)?best:100;
         auto camera=cameraHit(eye(),aim,reach);
         if(camera && !camera->disabled && !camera->broken() && s.disablers && !s.cameraActive){
             s.hint="X  Disable camera";
@@ -642,6 +654,11 @@ void interact(bool use,float pitch){
                 s.pickCooldown=2.475f;
                 s.deviceSound=8;
             }
+            return;
+        }
+        if(remains){
+            s.hint="X  Use decay powder";
+            if(use){s.equip(Gadget::Powder,1);s.powder=false;remains->body=false;}
             return;
         }
         if(closest){
@@ -759,7 +776,9 @@ void shoot(float pitch){
     if(!hit)return;
     hit->hp=std::max(0,hit->hp-(s.gun?2:1));
     if(hit->hp)return;
-    if(hit->hostile())++s.kills;
+    if(hit->hostile()){
+        ++s.kills;hit->body=true;hit->deathTime=s.time;
+    }
     if(auto o=findObj(hit->name))for(auto& cmd:o->cmds)script::run(cmd.c_str());
     if(!hit->hostile())s.failed=true;
 }
@@ -903,6 +922,7 @@ void tossCoin(float pitch){
         }
     }
 }
+#include "body_runtime.inc"
 void think(Actor& a,float dt){
     a.patrol.moving=false;
     if(a.investigate>0 && (a.investigate-=dt)<=0){
@@ -947,10 +967,21 @@ void think(Actor& a,float dt){
     a.burst.animation=std::max(0.f,a.burst.animation-dt);
     if(!a.seesPlayer){
         sense.DecreaseStimulation(dt,1);
+        noticeBody(a,muzzle,dt,sample);
+        if(a.bodySense.staying)return;
         if(a.hearsCoin && a.investigate>0){path.Update();return;}
         if(a.search<=0){a.patrol.update(a,dt);return;}
         if(a.search>0){
             a.search-=dt;
+            auto& body=a.bodySense;
+            if(distance(a.pos,a.lastSeen)<52 && world->visible(a.pos,a.lastSeen)){
+                if(!body.alarm.empty()){
+                    script::receive(body.alarm.c_str(),"activate");
+                    body.alarm.clear();
+                }
+                if(body.stayOnArrival){body.staying=true;a.search=0;return;}
+            }
+            if(a.search<=0){body.alarm.clear();body.stayOnArrival=false;}
             // Pursue the last visible location, never the hidden player's current position.
             if(!a.searchPlanned){
                 ++s.searches;
@@ -964,7 +995,7 @@ void think(Actor& a,float dt){
                     if(hypotf(cmd.point.x-a.pos.x,cmd.point.z-a.pos.z)>=6)break;
                 }else{
                     auto result=door_path::follow(a,*world,cmd,dt);
-                    if(result==door_path::Result::Blocked){a.search=0;return;}
+                    if(result==door_path::Result::Blocked){a.search=0;body.alarm.clear();body.stayOnArrival=false;return;}
                     if(result==door_path::Result::Waiting)return;
                 }
                 a.pursuit.pop_back();
@@ -984,6 +1015,7 @@ void think(Actor& a,float dt){
     sense.IncreaseStimulation(dt,1);
     if(!sense.IsAlert()){a.patrol.update(a,dt);return;}
     if(a.hearsCoin && a.investigate>0){a.investigate=0;a.goal=a.pos;}
+    a.bodySense.alarm.clear();a.bodySense.stayOnArrival=a.bodySense.staying=false;
     a.patrol.interrupt();
     if(sample || a.search<=0){a.lastSeen=p;a.search=3;a.searchPlanned=false;}
     a.yaw=atan2f(a.lastSeen.x-a.pos.x,a.lastSeen.z-a.pos.z);
@@ -1060,7 +1092,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
     }
     s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && magic[3]!='A' && magic[3]!='B' && magic[3]!='C' && magic[3]!='D' && magic[3]!='E' && magic[3]!='F'))return false;
+    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && (magic[3]<'A' || magic[3]>'G')))return false;
     unsigned gunCount=magic[3]>='6'?4:2;
     if(fread(guns,sizeof(Gun),gunCount,f)!=gunCount)return false;
     unsigned intelSlots=0;
@@ -1152,6 +1184,12 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
             }
             if(!fread(&o.dims,12,1,f) || !fread(&o.flags,4,1,f) || (o.flags&~allowed))return false;
             for(float d:{o.dims.x,o.dims.y,o.dims.z})if(!(d>=0 && d<100000))return false;
+        }
+        if(magic[3]>='G' && !strcmp(h.type,"AINode") && !readText(f,o.useObject))return false;
+        if(!strcmp(h.type,"Alarm")){
+            unsigned char usable;
+            if(magic[3]<'G' || h.count>1 || !fread(&usable,1,1,f) || usable>1)return false;
+            o.playerUsable=usable;
         }
         if(!strcmp(h.type,"ZipHook")){
             Zipcord::Hook hook{h.pos};
@@ -1248,6 +1286,12 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
                    !(v.distance>=0 && v.distance<100000 && v.nearDistance>=0 && v.nearDistance<100000) ||
                    v.enabled>1 || v.active>1)return false;
             }
+            if(magic[3]>='G' && starts(h.type,"AI_BAD_")){
+                auto& b=o.bodySense;
+                if(!fread(&b.radius,4,1,f) || !fread(&b.delay,4,1,f) ||
+                   !(b.radius>=0 && b.radius<=100000 && b.delay>=0 && b.delay<=60) ||
+                   !readText(f,b.first) || !readText(f,b.normal))return false;
+            }
             if(magic[3]>='A' && !readText(f,o.patrol))return false;
             if(!fread(&o.preserve,1,1,f) || o.preserve>1 || !readText(f,o.activation[0]) ||
                !readText(f,o.activation[1]))return false;
@@ -1326,6 +1370,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
                 add(o.h.name,o.h.pos,3);
                 auto& guard=s.actors.back();
                 guard.yaw=o.h.yaw;
+                guard.bodySense=o.bodySense;
                 guard.vision=o.vision;guard.hearsCoin=o.flags&Investigate;
                 guard.senses=o.vision.active;
                 if(!o.patrol.empty())patrolCommand(guard,o.patrol);
@@ -1401,8 +1446,11 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
     }
     s.time+=dt;s.sinceShot+=dt;s.cooldown-=dt;s.hurt-=dt;
     script::update(dt);drain();
+    auto& bodies=s.visibleBodies;
+    bodies.clear();
+    if(!s.cameras.empty())for(auto& a:s.actors)if(a.body)bodies.push_back(a.bodyPosition());
     for(auto& camera:s.cameras){
-        if(camera.update(dt,eye(),*world) && !camera.command.empty()){
+        if(camera.update(dt,eye(),*world,&bodies) && !camera.command.empty()){
             script::run(camera.command.c_str());
             drain();
         }

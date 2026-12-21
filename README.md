@@ -1,6 +1,10 @@
 # NOLF 1 per PS Vita
 
-La build 00.19 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
+La build 00.20 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
+
+## Corpi e allarmi nella 00.20
+
+Le guardie e le telecamere possono individuare i corpi. Una guardia può avvicinarsi al corpo o raggiungere un pulsante di allarme secondo la reazione del livello. Con la polvere disponibile, Croce rimuove un corpo vicino. Aggiornare insieme il VPK e i dati EVTG/ABC9. [Prove e limiti](docs/mission-0020.txt)
 
 ## Zipcord nella 00.19
 

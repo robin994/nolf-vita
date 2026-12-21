@@ -17,7 +17,7 @@ def actors(index, out):
            'MOROCCANAGENT_ACTION','WALTHER','DRAGUNOV','FEMALEBYSTANDER_ACTION','MALEBYSTANDER_STYLE6','S&W','DELISLE','MALEBYSTANDER_STYLE4','UNITYAGENT_ACTION',
            'BARRET','COIN','DECAY','LIGHTER','CODEDEC','CODEDEC2','CAMERADIS','BUCKLEZIP']
     with (out/'cast.bin').open('wb') as f, (out/'poses.bin').open('wb') as anim:
-        anim.write(b'ABC8')
+        anim.write(b'ABC9')
         for actor in names:
             weapon=actor in ('WALTHER','DRAGUNOV','S&W','DELISLE','BARRET','COIN','DECAY','LIGHTER','CODEDEC','CODEDEC2','CAMERADIS','BUCKLEZIP')
             if weapon:
@@ -34,6 +34,7 @@ def actors(index, out):
                 if 'AGENT' in actor:
                     prefix='2' if actor.startswith('OVERCOAT') else '1'
                     clips=[prefix+s for s in ('stguai','strugd','stgufi')]
+            if actor in ('OVERCOATAGENT_ACTION','MOROCCANAGENT_ACTION'):clips.append('dt')
             src=rez.read(index[path])
             skeleton=Skeleton(src)
             bindings=[]
@@ -132,10 +133,14 @@ def logic(index,out):
     import dialogue,intelligence,placement,re,keyframes,devices
     attributes=rez.read(index['ATTRIBUTES/AIBUTES.TXT']).decode('latin1')
     near=float(re.search(r'(?m)^NoFOVDistance\s*=\s*([\d.]+)',attributes)[1])
+    death_delay=float(re.search(r'(?im)^SeeAllyDeathReactionDelay\s*=\s*([0-9.]+)',attributes)[1])
+    death_sight={}
     sight={}
     for section in re.split(r'(?m)^\[AttributeTemplate\d+\]',attributes)[1:]:
-        fields=dict(re.findall(r'(?im)^(Name|SeeEnemyDistance|CanSeeEnemy)\s*=\s*"?([\w.]+)',section.split('[')[0]))
+        fields=dict(re.findall(r'(?im)^(Name|SeeEnemyDistance|CanSeeEnemy|SeeAllyDeathDistance|CanSeeAllyDeath)\s*=\s*"?([\w.]+)',section.split('[')[0]))
         if "SeeEnemyDistance" not in fields:continue
+        if 'SeeAllyDeathDistance' in fields:
+            death_sight[fields['Name'].lower()]=(float(fields['SeeAllyDeathDistance']),fields['CanSeeAllyDeath'].lower()=='true')
         sight[fields['Name'].lower()]=(float(fields['SeeEnemyDistance']),fields['CanSeeEnemy'].lower()=='true')
     intel=intelligence.definitions(index)
     hook=placement.user_dims(rez.read(index['PROPS/MODELS/ZIPHOOK.ABC']))
@@ -160,7 +165,7 @@ def logic(index,out):
         data=rez.read(index['WORLDS/'+level+'.DAT'])
         with (out/(level+'.evt')).open('wb') as f:
             guns=weapons(index,generic)
-            f.write(b'EVTF'+guns[4:]+bytes(loadouts[level]) if generic else guns)
+            f.write(b'EVTG'+guns[4:]+bytes(loadouts[level]) if generic else guns)
             placed=list(objects(data))
             if generic:
                 ai_doors=[o['Name'].lower().encode('latin1') for o in placed
@@ -198,13 +203,17 @@ def logic(index,out):
                     cmd=o['ClosedCommand'].encode('latin1')
                     f.write(struct.pack('<48s40s4fIIi3fIH',o['Name'].lower().encode('latin1'),
                         b'DoorClosed',*o['Pos'],0,1,1,0,0,0,0,2*int(bool(o.get('TriggerClose'))),len(cmd))+cmd)
-                if not ((generic and tag in ('ZipHook','SecurityCamera','Group','AIGroup','GameStartPoint','GadgetTarget','Intelligence','KeyPad','PickupItem','WeaponItem','Lock')) or tag.startswith('AI_') or o.get('OpenedCommand') or tag in ('Trigger','Switch','CinematicTrigger','TeleportPoint','Spawner','AINode','ExitTrigger')):
+                if not ((generic and tag in ('Alarm','ZipHook','SecurityCamera','Group','AIGroup','GameStartPoint','GadgetTarget','Intelligence','KeyPad','PickupItem','WeaponItem','Lock')) or tag.startswith('AI_') or o.get('OpenedCommand') or tag in ('Trigger','Switch','CinematicTrigger','TeleportPoint','Spawner','AINode','ExitTrigger')):
                     continue
                 name=o['Name'].lower()
                 props=[]
                 if generic and tag in ('Group','AIGroup'):
                     prefix='Member' if tag=='AIGroup' else 'Object'
                     props=[v.lower().encode('latin1') for k,v in o.items() if k.startswith(prefix) and k[len(prefix):].isdigit() and v]
+                if generic and tag=='Alarm':
+                    msg=o['ActivateMessage'].strip()
+                    if msg.lower()=='trigger':msg='msg '+o['ActivateTarget']+' trigger'
+                    if msg:props.append(msg.encode('latin1'))
                 if generic and tag=='SecurityCamera':
                     msg=o['SpotMessage'].strip()
                     if msg.lower()=='trigger' and o['SpotTarget']:
@@ -269,6 +278,10 @@ def logic(index,out):
                         for flag,key in enumerate(('StartOn','CanSkip','OneTimeOnly','CreateCamera'),3):
                             if o.get(key):bits|=1<<flag
                     f.write(struct.pack('<3fI',*o.get('Dims',(0,0,0)),bits))
+                    if tag=='Alarm':
+                        f.write(bytes([o['PlayerUsable']]))
+                    if tag=='AINode':
+                        keyframes.text(f,o.get('UseObject','').lower())
                     if tag=='ZipHook':
                         f.write(struct.pack('<4f',*(d*scale for d,scale in zip(hook,o['Scale'])),speed))
                     if tag=='SecurityCamera':
@@ -299,6 +312,13 @@ def logic(index,out):
                         switches=re.findall(r'(?i)\bsenses\s+(true|false|1|0)\b',o.get('Initial',''))
                         active=not switches or switches[-1].lower() in ('true','1')
                         f.write(struct.pack('<ffBB',distance,near,enabled,active))
+                        if tag.startswith('AI_BAD_'):
+                            reach,can=death_sight.get(tag.lower(),(500,True))
+                            reach=float(o.get('SeeAllyDeathDistance') or reach)
+                            if o.get('CanSeeAllyDeath'):can=o['CanSeeAllyDeath'].lower() not in ('0','false')
+                            f.write(struct.pack('<ff',reach if can else 0,death_delay))
+                            for key in ('ISADeath1st','ISADeath'):
+                                keyframes.text(f,o.get(key,'Nothing').lower())
                         patrol=next((cmd.strip().lower() for cmd in reversed(o.get('Initial','').split(';'))
                                      if cmd.strip().lower().startswith('patrol ')),'').encode('latin1')
                         f.write(struct.pack('<H',len(patrol))+patrol)

@@ -77,16 +77,17 @@ struct Clip {
     std::vector<unsigned> times;
     std::vector<float> positions;
 };
-static Clip clips[22][3];
+static Clip clips[22][4];
 static unsigned vertices[22];
 static bool load_poses(FILE* f){
     char magic[4];
-    if(!fread(magic,4,1,f)||memcmp(magic,"ABC8",4))return false;
+    if(!fread(magic,4,1,f)||memcmp(magic,"ABC9",4))return false;
     size_t budget=24*1024*1024;
     for(int id=0;id<22;id++){
         unsigned n;
         if(!fread(&n,4,1,f)||n!=vertices[id])return false;
-        for(auto& clip:clips[id]){
+        for(int motion=0;motion<((id==0 || id==3)?4:3);motion++){
+            auto& clip=clips[id][motion];
             unsigned count;
             if(!fread(&count,4,1,f)||count<2||count>512||count*n*12>budget)return false;
             budget-=count*n*12;
@@ -404,6 +405,14 @@ static void draw(){
             pose(held,motion,clock);drawMesh(held);
         }
         glPopMatrix();
+    }
+    for(auto& a:mission::client::entities())if(a.body && a.hostile() && mission::distance(a.pos,mission::eye())<4000){
+        float duration=(clips[a.model][3].times.back()-1)*.001f;
+        pose(a.model,3,std::min(duration,s.time-a.deathTime));
+        float low=1e6f;
+        for(unsigned j=0;j<vertices[a.model];++j)low=std::min(low,cast[a.model].vertices[j].xyz[1]);
+        glPushMatrix();glTranslatef(a.pos.x,a.pos.y-45-low,a.pos.z);
+        glRotatef(a.yaw*57.29578f,0,1,0);drawMesh(a.model);glPopMatrix();
     }
     if(s.corpse){
         for(auto& a:s.actors)if(a.name=="decayai"){
