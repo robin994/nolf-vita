@@ -193,3 +193,13 @@ curve=(src.parents[1]/'LT2/sdk/inc/ltbeziercurve.h').read_text()
 (out/'keymath.inc').write_text(method(kf,'LTFLOAT GetKFWaveValue(')+
     ''.join(method(shared,'float WaveFn_'+name+'(') for name in ('Linear','Sine','SlowOff','SlowOn'))+
     curve[curve.index('inline void Bezier_Evaluate'):curve.index('// Returns the distance')])
+
+# Camera yaw drives the renderer directly. Scanner targets come from the local world.
+security=(game/'ObjectDLL/SecurityCamera.cpp').read_text(encoding='latin1')
+rotation=method(security,'void SecurityCamera::UpdateRotation()')
+rotation=rotation[:rotation.index('static LTVector')]+rotation[rotation.index('\n',rotation.index('g_pLTServer->SetObjectRotation')):]
+(out/'rotation.inc').write_text(rotation.replace('SecurityCamera::UpdateRotation()', 'SecurityCamera::UpdateRotation(SecurityCamera* g_pLTServer)'))
+scanner=method((game/'ObjectDLL/Scanner.cpp').read_text(encoding='latin1'),'CScanner::DetectState CScanner::UpdateDetect()')
+scan=scanner[scanner.index('if (pChar || pScene)'):].replace('if (pChar || pScene)','if (visible)')
+scan=scan[:scan.index('if (pChar)')]+'alarm=true;\n'+scan[scan.index('m_bCanProcessDetection = LTFALSE;'):]
+(out/'scanner.inc').write_text(scan[:scan.rindex('}')])

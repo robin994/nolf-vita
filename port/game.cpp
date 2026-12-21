@@ -12,6 +12,12 @@
 #include <cctype>
 #include <utility>
 #include <map>
+namespace mission {
+#include "rotation.inc"
+SecurityCamera::Detection SecurityCamera::scan(bool visible){
+    #include "scanner.inc"
+}
+}
 namespace {
 using namespace mission;
 using std::string;
@@ -329,6 +335,10 @@ void acquire(int id){
 }
 #include "gadget_runtime.inc"
 void dispatch(const string& n,const string& m){
+    for(auto& camera:s.cameras)if(camera.name==n)camera.message(m);
+    for(auto& o:objects)if(n==o.h.name && (!strcmp(o.h.type,"Group") || !strcmp(o.h.type,"AIGroup"))){
+        for(auto& member:o.cmds)script::receive(member.c_str(),m.c_str());
+    }
     if(starts(m,"gadget ")){
         char* end=nullptr;
         auto ammo=strtoul(m.c_str()+7,&end,10);
@@ -467,6 +477,12 @@ void dispatch(const string& n,const string& m){
         auto dest=m.find("dest=");
         if(dest!=string::npos)route(*a,m.substr(dest+5));
         if(starts(m,"goto pts="))route(*a,m.substr(9));
+        if(m=="targetplayer")a->target="player";
+        if(a->hostile() && a->target=="player" &&
+           (m=="attack" || m=="chase" || m=="search" || starts(m,"search "))){
+            a->lastSeen=eye();a->search=3;a->visionCheck=0;
+            a->searchPlanned=false;a->pursuit.clear();
+        }
         if(starts(m,"target "))a->target=m.substr(7);
         if(starts(m,"senses ")){a->senses=m!="senses 0" && m!="senses false";a->stimulation=0;
             a->visionCheck=a->search=0;a->seesPlayer=false;a->pursuit.clear();}
@@ -1076,6 +1092,15 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
             if(!fread(&o.dims,12,1,f) || !fread(&o.flags,4,1,f) || (o.flags&~allowed))return false;
             for(float d:{o.dims.x,o.dims.y,o.dims.z})if(!(d>=0 && d<100000))return false;
         }
+        if(!strcmp(h.type,"SecurityCamera")){
+            float values[8];
+            if(scene<=4 || h.count>1 || s.cameras.size()>=128 || fread(values,4,8,f)!=8)return false;
+            auto& camera=s.cameras.emplace_back();
+            if(!camera.configure(h.yaw,values))return false;
+            camera.name=h.name;camera.pos=h.pos;
+            if(h.count && !readText(f,camera.command))return false;
+            continue;
+        }
         bool lock=!strcmp(h.type,"Lock"),pad=!strcmp(h.type,"KeyPad");
         if(magic[3]=='D' && (lock || pad || !strcmp(h.type,"WeaponItem"))){
             unsigned char slot;
@@ -1300,6 +1325,12 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
     }
     s.time+=dt;s.sinceShot+=dt;s.cooldown-=dt;s.hurt-=dt;
     script::update(dt);drain();
+    for(auto& camera:s.cameras){
+        if(camera.update(dt,eye(),*world) && !camera.command.empty()){
+            script::run(camera.command.c_str());
+            drain();
+        }
+    }
     if(s.scene==52){
         updateTargets(dt);
         if(s.poisonTime>0){

@@ -118,6 +118,29 @@ static void checkpoint_tests(const std::string& dir,walk::Collision& map){
 }
 // Fixed collision fixture with no movement input. Exercise the same Use
 // action as the client, including placement, sound and recovery.
+static void scanner_contract(){
+    struct World {bool clear=false;bool visible(walk::Point,walk::Point){return clear;}} world;
+    mission::SecurityCamera c{};
+    float settings[]={0,60,500,-45,45,2,1,1};
+    assert(c.configure(0,settings));
+    walk::Point front{0,0,100};
+    assert(c.covers(front) && !c.covers({0,0,-10}) && !c.covers({0,0,500}));
+    assert(!c.update(.125f,front,world) && c.m_fYaw>0 && c.m_eState==c.eStateTurningTo2);
+    world.clear=true;
+    assert(!c.update(.125f,front,world) && c.m_eState==c.eStateFocusing);
+    float yaw=c.m_fYaw;
+    world.clear=false;
+    for(int i=0;i<12;i++)assert(!c.update(.125f,front,world));
+    assert(c.m_eState==c.eStateTurningTo2 && c.m_fYaw==yaw);
+    world.clear=true;
+    for(int i=0;i<12;i++)assert(!c.update(.125f,front,world));
+    assert(c.update(.125f,front,world) && c.m_eState==c.eStateDetected);
+    assert(!c.update(.125f,front,world));
+    c.message("reset");c.message("gadget 14");
+    for(int i=0;i<48;i++)assert(!c.update(.125f,front,world));
+    assert(c.disabled && c.m_eState!=c.eStateDetected);
+}
+
 static void device_actions(const std::string& dir,walk::Collision& map){
     auto f=tmpfile();
     assert(f);
@@ -182,6 +205,7 @@ static void device_actions(const std::string& dir,walk::Collision& map){
     fprintf(stderr,"Use actions for decoder, lighter and welder verified\n");
 }
 int main(){
+    scanner_contract();
     mission::Vision vision;
     walk::Point origin{};
     assert(vision.covers(origin,{0,0,500},0,false));
@@ -582,6 +606,15 @@ int main(){
             assert(mission::cameraRange(99,0) && !mission::cameraRange(100,0));
             assert(mission::cameraRange(699,1) && !mission::cameraRange(700,1));
             assert(mission::cameraRange(700,2));
+            assert(s.cameras.size()==12 && !s.cameras[0].tripped);
+            script::run(s.cameras.front().command.c_str());
+            dialogueFrame();
+            for(auto& c:s.cameras)assert(c.tripped);
+            auto alerted=std::count_if(s.actors.begin(),s.actors.end(),[](auto& a){
+                return a.target=="player" && a.search>0;
+            });
+            fprintf(stderr,"M02S02 alarm relay tripped 12 cameras, %d guards searching\n",int(alerted));
+            assert(alerted==25);
             // Separate static views of the ledgers in two different rooms.
             // There is no navigation or camera repositioning in the game.
             for(int ledger=0;ledger<2;++ledger){

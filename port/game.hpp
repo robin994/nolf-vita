@@ -3,6 +3,7 @@
 #include "commands.hpp"
 #include <string>
 #include "combat.hpp"
+#include "security.hpp"
 #include "patrol.hpp"
 namespace mission {
 using walk::Point;
@@ -38,6 +39,7 @@ struct Actor {
 };
 enum class Gadget { None, Barrette, Coin, Powder, Lighter, Decoder, SpaceDecoder };
 struct Session {
+    std::vector<SecurityCamera> cameras;
     Gadget gadget=Gadget::None;
     int gadgetMotion=0;
     float gadgetStart=0;

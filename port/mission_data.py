@@ -194,10 +194,18 @@ def logic(index,out):
                     cmd=o['ClosedCommand'].encode('latin1')
                     f.write(struct.pack('<48s40s4fIIi3fIH',o['Name'].lower().encode('latin1'),
                         b'DoorClosed',*o['Pos'],0,1,1,0,0,0,0,2*int(bool(o.get('TriggerClose'))),len(cmd))+cmd)
-                if not ((generic and tag in ('GameStartPoint','GadgetTarget','Intelligence','KeyPad','PickupItem','WeaponItem','Lock')) or tag.startswith('AI_') or o.get('OpenedCommand') or tag in ('Trigger','Switch','CinematicTrigger','TeleportPoint','Spawner','AINode','ExitTrigger')):
+                if not ((generic and tag in ('SecurityCamera','Group','AIGroup','GameStartPoint','GadgetTarget','Intelligence','KeyPad','PickupItem','WeaponItem','Lock')) or tag.startswith('AI_') or o.get('OpenedCommand') or tag in ('Trigger','Switch','CinematicTrigger','TeleportPoint','Spawner','AINode','ExitTrigger')):
                     continue
                 name=o['Name'].lower()
                 props=[]
+                if generic and tag in ('Group','AIGroup'):
+                    prefix='Member' if tag=='AIGroup' else 'Object'
+                    props=[v.lower().encode('latin1') for k,v in o.items() if k.startswith(prefix) and k[len(prefix):].isdigit() and v]
+                if generic and tag=='SecurityCamera':
+                    msg=o['SpotMessage'].strip()
+                    if msg.lower()=='trigger' and o['SpotTarget']:
+                        msg='msg '+o['SpotTarget']+' trigger'
+                    if msg:props.append(msg.encode('latin1'))
                 if generic and tag=='Intelligence':
                     if o['Visible'] and o['Type']!='Dims Only':
                         model_name=intel[o['Type']]['Filename'].upper().replace(chr(92),'/')
@@ -257,6 +265,9 @@ def logic(index,out):
                         for flag,key in enumerate(('StartOn','CanSkip','OneTimeOnly','CreateCamera'),3):
                             if o.get(key):bits|=1<<flag
                     f.write(struct.pack('<3fI',*o.get('Dims',(0,0,0)),bits))
+                    if tag=='SecurityCamera':
+                        f.write(struct.pack('<8f',o['Rotation'][0],o['FOV'],o['VisualRange'],o['Yaw1'],
+                                            o['Yaw2'],o['YawTime'],o['Yaw1PauseTime'],o['Yaw2PauseTime']))
                     if tag in ('Lock','KeyPad','WeaponItem'):
                         f.write(struct.pack('<B',device_slots.get(id(o),255)))
                     if tag=='Lock':

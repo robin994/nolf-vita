@@ -97,9 +97,14 @@ def scenery(idx,data,batches,width,height,level,floor):
     attachments=[dict(o,**devices.handheld('CODEDEC'),attachment=tools[id(o)])
                  for o in placed if o['class']=='KeyPad' and id(o) in tools]
     socket=devices.socket(idx) if attachments else None
+    cameras=[o for o in placed if o['class']=='SecurityCamera' and not level.startswith('M01')]
+    camera_ids={id(o):j for j,o in enumerate(cameras)}
     for o in placed+attachments:
         group=0
-        if id(o) in slots:
+        if id(o) in camera_ids:
+            if not o['Visible']:continue
+            group=0x2000+camera_ids[id(o)]
+        elif id(o) in slots:
             if not o['Visible'] or o['Type']=='Dims Only':continue
             group=0x4000+slots[id(o)]
             o=dict(o,**intel[o['Type']])

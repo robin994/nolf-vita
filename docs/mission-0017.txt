@@ -1,0 +1,32 @@
+00.17 · Telecamere e allarmi
+
+Le 120 SecurityCamera di 22 scene GOTY usano la rotazione estratta da
+SecurityCamera::UpdateRotation. Il renderer applica la differenza di yaw
+rispetto alla rotazione iniziale attorno all'origine del modello. Gli indici
+da 0x2000 a 0x207f identificano i gruppi camera nei file DAT3. Rigenerare
+insieme .evt e .lit, perché i due file seguono lo stesso ordine del DAT.
+
+Il server usa cono, portata e tempi di rotazione del livello e verifica la
+linea di vista verso gli occhi del giocatore. La parte di CScanner::UpdateDetect
+che gestisce il timer usa 1,5 s alla difficoltà normale. Il primo rilevamento
+invia SpotMessage, con SpotTarget per i messaggi trigger semplici. I gruppi
+Group e AIGroup inoltrano i messaggi tramite la coda del server. I comandi
+targetplayer e search avviano la ricerca verso la posizione al momento
+dell'allarme. Il tiro richiede ancora la linea di vista.
+
+Il test del sensore usa un mondo sintetico per verificare la perdita del
+contatto, la pausa durante la messa a fuoco e il singolo allarme fino al reset.
+Il test di M02S02 invia direttamente il comando della prima telecamera
+al parser. Verifica 12 telecamere in stato tripped e 25 guardie in ricerca.
+Non verifica il passaggio fisico nel cono o la riuscita della missione.
+
+Restano da integrare il rilevamento dei corpi, le luci e i suoni, la
+distruzione del modello e l'uso del Camera Disabler da parte del giocatore.
+Il messaggio gadget 14 è gestito sul server. La ricerca usa ancora il
+percorso locale verso l'ultima posizione nota.
+
+Vita3K, profilo isolato, release ATTRIBUTE2=12, PROFILE e NOLF_VERIFY off.
+Verificati eboot.bin e 3009 file dati. Il tour di caricamento ha registrato
+61 scene uniche con loaded=1, active=1 e gl=0. Nel log ci sono 1583 messaggi
+Unhandled EXC_BAD_ACCESS da diagnosticare. Tour disattivato. Nessuna prova
+manuale o profilazione. La campagna completa resta da verificare.

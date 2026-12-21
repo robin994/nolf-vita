@@ -1,6 +1,10 @@
 # NOLF 1 per PS Vita
 
-La build 00.16 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
+La build 00.17 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
+
+## Telecamere e allarmi nella 00.17
+
+Le 120 telecamere di 22 scene ruotano secondo i parametri PC e possono avviare gli allarmi del livello. Le guardie ricevono i messaggi di gruppo e cercano il giocatore nella posizione segnalata. Aggiornare insieme il VPK e i dati .evt e .lit. [Prove e limiti](docs/mission-0017.txt)
 
 ## Strumenti nella 00.16
 

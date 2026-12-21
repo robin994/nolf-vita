@@ -158,7 +158,7 @@ static bool load_world() {
         auto& b=batches[i];
         b.alpha=lit && (nv>>31)?115:-1;b.door=(nv>>16)&32767;nv&=65535;
         if(b.door>128 && !(lit && strncmp(levels[level],"M01",3) &&
-                           b.door>=0x4000 && b.door<0x4000+32)){ok=false;break;}
+                           ((b.door>=0x4000 && b.door<0x4000+32) || (b.door>=0x2000 && b.door<0x2080)))){ok=false;break;}
         b.verts=(Vertex*)malloc(nv*stride);
         b.indices=(uint16_t*)malloc(ni*2);
         b.count=ni;
@@ -296,6 +296,15 @@ static void render_world(){
         if(item){
             unsigned slot=b.door&0x3fff;
             if(slot>=32 || ((mission::s.collected|mission::s.hiddenProps)&(1u<<slot)))continue;
+        }else if(b.door&0x2000){
+            unsigned index=b.door-0x2000;
+            glPushMatrix();
+            if(index<mission::s.cameras.size()){
+                const auto& c=mission::s.cameras[index];
+                glTranslatef(c.pos.x,c.pos.y,c.pos.z);
+                glRotatef((c.m_fYaw-c.baseYaw)*57.29578f,0,1,0);
+                glTranslatef(-c.pos.x,-c.pos.y,-c.pos.z);
+            }
         }else if(b.door){
             if(b.door>map.doors.size())continue;
             auto& d=map.doors[b.door-1];

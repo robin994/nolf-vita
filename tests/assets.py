@@ -38,6 +38,7 @@ def scene(path):
         f.seek(width*height*4,1)
         foliage=0
         items=set()
+        cameras=set()
         for i in range(count):
             name,offset,size,nv,ni=fields(f,'32s4I')
             name=name.rstrip(b'\0').decode()
@@ -46,6 +47,9 @@ def scene(path):
             if door&0x4000:
                 assert not morocco and i>=sky and (door&0x3fff)<32
                 items.add(door&0x3fff)
+            elif door&0x2000:
+                assert not morocco and i>=sky and door<0x2080
+                cameras.add(door-0x2000)
             elif door:
                 assert i>=sky and door<=doors
                 rendered.add(door)
@@ -67,7 +71,8 @@ def scene(path):
         if path.stem=='T01S03':assert items==set(range(25)),items
         if morocco:assert {names[i-1] for i in range(1,doors+1) if i not in rendered}==({b'firefx'} if path.stem=="M01S04" else set())
         print(path.name,count,'materials',sky,'sky',foliage,'cutouts')
-        return len(items)
+        assert cameras==set(range(len(cameras)))
+        return len(items),len(cameras)
 
 
 def cast():
@@ -97,5 +102,6 @@ def cast():
 if __name__=='__main__':
     paths=sorted(root.glob('???S??.lit'))
     assert len(paths)==61
-    assert sum(scene(path) for path in paths)==395
+    items,cameras=zip(*(scene(path) for path in paths))
+    assert sum(items)==395 and sum(cameras)==120 and sum(bool(n) for n in cameras)==22
     cast()
