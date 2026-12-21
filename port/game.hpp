@@ -13,9 +13,27 @@ struct Vision {
     unsigned char enabled=1,active=1;
     bool covers(Point eye,Point target,float yaw,bool alert) const;
 };
+struct FireSound {
+    float nAIFireSoundRadius=0;
+    unsigned char integrated=0;
+};
+struct FireEvent {
+    float fTime=0;
+    int nWeaponId=-1;
+    bool bSilenced=false;
+    Point vFiredPos{};
+    unsigned serial=0;
+};
+struct Hearing {
+    float radius=0,delay=0,remaining=0;
+    unsigned char enabled=0;
+    std::string first,normal,groupFirst,groupNormal;
+    unsigned recorded=0;
+    FireEvent pending;
+};
 struct BodySense {
     float radius=0,delay=0,remaining=0;
-    std::string first,normal,alarm;
+    std::string first,normal,alarm,groupFirst,groupNormal;
     std::bitset<128> seen;
     unsigned subject=0;
     bool pending=false,stayOnArrival=false,staying=false;
@@ -46,6 +64,9 @@ struct Actor {
     bool body=false;
     float deathTime=0;
     BodySense bodySense;
+    Hearing hearing;
+    int senseGroup=-1;
+    bool reacted=false;
     Point bodyPosition()const{return {pos.x,pos.y-36,pos.z};}
     bool hostile() const {return model==0 || model==3;}
 };
@@ -63,6 +84,8 @@ struct Zipcord {
 struct Session {
     std::vector<SecurityCamera> cameras;
     std::vector<Point> visibleBodies;
+    FireSound fireSounds[4];
+    FireEvent lastFire;
     Zipcord zip;
     Gadget gadget=Gadget::None;
     int gadgetMotion=0;

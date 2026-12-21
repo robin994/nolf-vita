@@ -31,6 +31,7 @@ Object* nearestAlarm(Point from,Point& destination){
     }
     return best;
 }
+#include "group_runtime.inc"
 void noticeBody(Actor& a,Point head,float dt,bool sample){
     auto& sense=a.bodySense;
     if(!sense.radius || a.seesPlayer || a.search>0 || sense.staying)return;
@@ -46,23 +47,6 @@ void noticeBody(Actor& a,Point head,float dt,bool sample){
     auto& body=s.actors[sense.subject];
     if(!body.body){sense.pending=false;return;}
     if((sense.remaining-=dt)>0)return;
-    sense.pending=false;sense.seen.set(sense.subject);
-    const auto& reaction=!sense.first.empty() && sense.first!="nothing"?sense.first:sense.normal;
-    string action=reaction;
-    sense.first.clear();
-    if(action.empty() || action=="nothing")return;
-    if(starts(action,"msg ")){script::run(action.c_str());return;}
-    a.yaw=atan2f(body.pos.x-a.pos.x,body.pos.z-a.pos.z);
-    if(action=="look at" || action=="call out" || action=="bark")return;
-    a.stimulation=std::max(.5f,a.stimulation);
-    if(action!="sound alarm" && !starts(action,"investigate") && action!="check body and stay")return;
-    Point goal=body.pos;
-    if(action=="sound alarm"){
-        if(auto alarm=nearestAlarm(a.pos,goal))sense.alarm=alarm->h.name;
-    }
-    a.patrol.interrupt();
-    a.lastSeen=goal;
-    a.search=std::max(3.f,distance(a.pos,goal)/60.f+3.f);
-    a.searchPlanned=false;a.pursuit.clear();
-    sense.stayOnArrival=action=="check body and stay" || action=="investigate and stay";
+    sense.pending=false;
+    shareSense(a,{body.pos,sense.subject,0});
 }

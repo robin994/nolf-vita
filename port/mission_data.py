@@ -94,12 +94,21 @@ def weapons(index,generic=False):
     import re
     data=rez.read(index['ATTRIBUTES/WEAPONS.TXT']).decode('latin1')
     result=bytearray(b'EVT3')
+    integrated=set()
+    for mod in re.split(r'(?m)^\[Mod\d+\]',data)[1:]:
+        mod=mod.split('[')[0]
+        if re.search(r'(?m)^Integrated\s*=\s*1',mod) and re.search(r'(?im)^Socket\s*=\s*"Silencer"',mod):
+            integrated.add(re.search(r'(?m)^Name\s*=\s*"([^"]+)"',mod)[1].lower())
+    noise=bytearray()
     for gun in (('P38','Dragunov','Revolver','Delisle') if generic else ('P38','Dragunov')):
         block=next(b for b in data.split('[') if re.search(r'(?m)^Name\s*=\s*"'+gun+'"',b))
         values=dict(re.findall(r'(?m)^(\w+)\s*=\s*([0-9.]+)',block))
         result.extend(struct.pack('<5i2f',*(int(values[k]) for k in
             ['MinPerturb','MaxPerturb','Range','ShotsPerClip','FireDelay']),
             float(values['FireRecoilPitch']),float(values['FireRecoilDecay'])))
+        mods=re.findall(r'(?m)^ModName\d+\s*=\s*"([^"]+)"',block)
+        noise.extend(struct.pack('<fB',float(values['AIFireSndRadius']),any(m.lower() in integrated for m in mods)))
+    if generic:result.extend(noise)
     return result
 
 
@@ -134,11 +143,15 @@ def logic(index,out):
     attributes=rez.read(index['ATTRIBUTES/AIBUTES.TXT']).decode('latin1')
     near=float(re.search(r'(?m)^NoFOVDistance\s*=\s*([\d.]+)',attributes)[1])
     death_delay=float(re.search(r'(?im)^SeeAllyDeathReactionDelay\s*=\s*([0-9.]+)',attributes)[1])
+    fire_delay=float(re.search(r'(?im)^HearEnemyWeaponFireReactionDelay\s*=\s*([0-9.]+)',attributes)[1])
+    hearing={}
     death_sight={}
     sight={}
     for section in re.split(r'(?m)^\[AttributeTemplate\d+\]',attributes)[1:]:
-        fields=dict(re.findall(r'(?im)^(Name|SeeEnemyDistance|CanSeeEnemy|SeeAllyDeathDistance|CanSeeAllyDeath)\s*=\s*"?([\w.]+)',section.split('[')[0]))
+        fields=dict(re.findall(r'(?im)^(Name|SeeEnemyDistance|CanSeeEnemy|SeeAllyDeathDistance|CanSeeAllyDeath|HearEnemyWeaponFireDistance|CanHearEnemyWeaponFire)\s*=\s*"?([\w.]+)',section.split('[')[0]))
         if "SeeEnemyDistance" not in fields:continue
+        if 'HearEnemyWeaponFireDistance' in fields:
+            hearing[fields['Name'].lower()]=(float(fields['HearEnemyWeaponFireDistance']),fields['CanHearEnemyWeaponFire'].lower()=='true')
         if 'SeeAllyDeathDistance' in fields:
             death_sight[fields['Name'].lower()]=(float(fields['SeeAllyDeathDistance']),fields['CanSeeAllyDeath'].lower()=='true')
         sight[fields['Name'].lower()]=(float(fields['SeeEnemyDistance']),fields['CanSeeEnemy'].lower()=='true')
@@ -165,7 +178,7 @@ def logic(index,out):
         data=rez.read(index['WORLDS/'+level+'.DAT'])
         with (out/(level+'.evt')).open('wb') as f:
             guns=weapons(index,generic)
-            f.write(b'EVTG'+guns[4:]+bytes(loadouts[level]) if generic else guns)
+            f.write(b'EVTH'+guns[4:]+bytes(loadouts[level]) if generic else guns)
             placed=list(objects(data))
             if generic:
                 ai_doors=[o['Name'].lower().encode('latin1') for o in placed
@@ -317,7 +330,13 @@ def logic(index,out):
                             reach=float(o.get('SeeAllyDeathDistance') or reach)
                             if o.get('CanSeeAllyDeath'):can=o['CanSeeAllyDeath'].lower() not in ('0','false')
                             f.write(struct.pack('<ff',reach if can else 0,death_delay))
-                            for key in ('ISADeath1st','ISADeath'):
+                            for key in ('ISADeath1st','ISADeath','GSADeath1st','GSADeath'):
+                                keyframes.text(f,o.get(key,'Nothing').lower())
+                            radius,enabled=hearing.get(tag.lower(),(200,True))
+                            radius=float(o.get('HearEnemyWeaponFireDistance') or radius)
+                            if o.get('CanHearEnemyWeaponFire'):enabled=o['CanHearEnemyWeaponFire'].lower() not in ('0','false')
+                            f.write(struct.pack('<ffB',radius,fire_delay,enabled))
+                            for key in ('IHEWeaponFire1st','IHEWeaponFire','GHEWeaponFire1st','GHEWeaponFire'):
                                 keyframes.text(f,o.get(key,'Nothing').lower())
                         patrol=next((cmd.strip().lower() for cmd in reversed(o.get('Initial','').split(';'))
                                      if cmd.strip().lower().startswith('patrol ')),'').encode('latin1')

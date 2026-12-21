@@ -69,6 +69,7 @@ struct Object {
     bool activated=false;
     Vision vision;
     BodySense bodySense;
+    Hearing hearing;
     string useObject;
     bool playerUsable=false;
     string patrol,offCommand;
@@ -935,6 +936,7 @@ void think(Actor& a,float dt){
         state.Update();
         return;
     }
+    if(a.hostile() && a.senses && a.hearing.enabled)hearFire(a,dt);
     if(path.IsSet() && !(a.hearsCoin && a.investigate>0)){path.Update();return;}
     if(a.reactions){
         if(!a.senses)return;
@@ -965,7 +967,7 @@ void think(Actor& a,float dt){
     a.burst.cooldown=std::max(0.f,a.burst.cooldown-dt);
     a.burst.reload=std::max(0.f,a.burst.reload-dt);
     a.burst.animation=std::max(0.f,a.burst.animation-dt);
-    if(!a.seesPlayer){
+    if(!a.seesPlayer || !a.bodySense.alarm.empty()){
         sense.DecreaseStimulation(dt,1);
         noticeBody(a,muzzle,dt,sample);
         if(a.bodySense.staying)return;
@@ -1015,7 +1017,7 @@ void think(Actor& a,float dt){
     sense.IncreaseStimulation(dt,1);
     if(!sense.IsAlert()){a.patrol.update(a,dt);return;}
     if(a.hearsCoin && a.investigate>0){a.investigate=0;a.goal=a.pos;}
-    a.bodySense.alarm.clear();a.bodySense.stayOnArrival=a.bodySense.staying=false;
+    a.bodySense.stayOnArrival=a.bodySense.staying=false;
     a.patrol.interrupt();
     if(sample || a.search<=0){a.lastSeen=p;a.search=3;a.searchPlanned=false;}
     a.yaw=atan2f(a.lastSeen.x-a.pos.x,a.lastSeen.z-a.pos.z);
@@ -1092,9 +1094,13 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
     }
     s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && (magic[3]<'A' || magic[3]>'G')))return false;
+    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && (magic[3]<'A' || magic[3]>'H')))return false;
     unsigned gunCount=magic[3]>='6'?4:2;
     if(fread(guns,sizeof(Gun),gunCount,f)!=gunCount)return false;
+    if(magic[3]>='H')for(auto& gun:s.fireSounds){
+        if(!fread(&gun.nAIFireSoundRadius,4,1,f) || !fread(&gun.integrated,1,1,f) ||
+           !(gun.nAIFireSoundRadius>=0 && gun.nAIFireSoundRadius<=100000) || gun.integrated>1)return false;
+    }
     unsigned intelSlots=0;
     if(magic[3]>='C'){
         unsigned char arms,tools;
@@ -1291,6 +1297,14 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
                 if(!fread(&b.radius,4,1,f) || !fread(&b.delay,4,1,f) ||
                    !(b.radius>=0 && b.radius<=100000 && b.delay>=0 && b.delay<=60) ||
                    !readText(f,b.first) || !readText(f,b.normal))return false;
+                if(magic[3]>='H'){
+                    auto& sound=o.hearing;
+                    if(!readText(f,b.groupFirst) || !readText(f,b.groupNormal) ||
+                       !fread(&sound.radius,4,1,f) || !fread(&sound.delay,4,1,f) || !fread(&sound.enabled,1,1,f) ||
+                       !(sound.radius>=0 && sound.radius<=100000 && sound.delay>=0 && sound.delay<=60) ||
+                       sound.enabled>1 || !readText(f,sound.first) || !readText(f,sound.normal) ||
+                       !readText(f,sound.groupFirst) || !readText(f,sound.groupNormal))return false;
+                }
             }
             if(magic[3]>='A' && !readText(f,o.patrol))return false;
             if(!fread(&o.preserve,1,1,f) || o.preserve>1 || !readText(f,o.activation[0]) ||
@@ -1370,7 +1384,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
                 add(o.h.name,o.h.pos,3);
                 auto& guard=s.actors.back();
                 guard.yaw=o.h.yaw;
-                guard.bodySense=o.bodySense;
+                guard.bodySense=o.bodySense;guard.hearing=o.hearing;
                 guard.vision=o.vision;guard.hearsCoin=o.flags&Investigate;
                 guard.senses=o.vision.active;
                 if(!o.patrol.empty())patrolCommand(guard,o.patrol);
@@ -1381,6 +1395,11 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
                 civilian.yaw=o.h.yaw;
                 patrolCommand(civilian,o.patrol);
             }
+        }
+        int groupId=0;
+        for(auto& o:objects)if(!strcmp(o.h.type,"AIGroup")){
+            for(auto& name:o.cmds)if(auto member=actor(name))member->senseGroup=groupId;
+            ++groupId;
         }
         drain();
         s.goal=script::first();
@@ -1492,6 +1511,7 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
     if(s.gadget==Gadget::None && s.weapons && reload && s.reserve[s.gun] && s.reload<=0 && s.ammo[s.gun]<guns[s.gun].clip)s.reload=1.55f;
     if(s.gadget==Gadget::None && s.weapons && fire && s.cooldown<=0 && s.reload<=0 && s.ammo[s.gun]){
         --s.ammo[s.gun];s.cooldown=guns[s.gun].delay*.001f;
+        s.lastFire={s.time,s.gun,bool(s.fireSounds[s.gun].integrated),eye(),s.lastFire.serial+1};
         s.sinceShot=0;sound=s.gun;shoot(pitch);drain();
         s.recoil=guns[s.gun].recoil*.01745329f;
         s.decay=s.recoil/guns[s.gun].decay;

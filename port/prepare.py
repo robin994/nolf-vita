@@ -212,3 +212,17 @@ pull=move[move.index('vel = m_vZipCordPos - myPos;'):]
 senses=(game/'ObjectDLL/AISense.cpp').read_text(encoding='latin1')
 body=method(senses,'LTBOOL CAISenseSeeAllyDeath::Update(')
 (out/'see_body.inc').write_text(body.replace('CAISenseSeeAllyDeath::',''))
+
+# Use ObjectDLL's event lifetime, weapon radius, silencer and distance tests.
+heard=method(senses,'LTBOOL CAISenseHearEnemyWeaponFire::Update(')
+heard=heard[heard.index('if (info.fTime'):heard.rindex('}')]
+heard=heard.replace('g_pLTServer->GetTime()','s.time').replace('g_pWeaponMgr->GetWeapon(info.nWeaponId)','&s.fireSounds[info.nWeaponId]')
+heard=heard.replace('VEC_DIST(info.vFiredPos, m_pAI->GetPosition())','distance(info.vFiredPos, observer.pos)')
+(out/'hear_fire.inc').write_text(heard)
+
+# AIGroup decides who receives the individual response and which teammates
+# should skip a group reaction. The local adapter owns IDs and recording.
+group=method((game/'ObjectDLL/AIGroup.cpp').read_text(encoding='latin1'),'void AIGroup::HandleSense(')
+group=group[group.index('if ( !pAIMember )'):group.rindex('\n\t\t}')]
+group=re.sub(r'const char\* szReaction.*?#endif','',group,flags=re.S)
+(out/'group_reaction.inc').write_text(group)

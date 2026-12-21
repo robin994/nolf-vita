@@ -1,0 +1,41 @@
+00.21 · Udito e gruppi di guardie
+
+EVTH legge AIFireSndRadius e i silenziatori integrati da WEAPONS.TXT.
+Il server registra posizione, ora e arma quando parte un colpo del giocatore.
+La porzione di CAISenseHearEnemyWeaponFire::Update estratta da AISense.cpp
+applica il limite di un secondo e la distanza del suono. Ai valori PC di
+2000, 1500, 2000 e 64 per P38, Dragunov, revolver e De Lisle si applica
+il fattore 0,25 quando il silenziatore è installato. Il De Lisle ha il
+silenziatore integrato. Al risultato si somma HearEnemyWeaponFireDistance
+del singolo osservatore. La verifica acustica PC non richiede visibilità.
+
+I parametri di ascolto derivano da AIBUTES.TXT e dalle proprietà del DAT.
+La selezione delle reazioni individuali e di gruppo usa il ramo originale
+di AIGroup::HandleSense. Per spari e avvistamenti di corpi il server locale
+registra quali guardie hanno già ricevuto lo stimolo. I compagni già in
+allerta mantengono il proprio compito. La ricerca usa il punto dello sparo.
+Il tiro di risposta richiede ancora la linea di vista.
+
+Limiti
+Sono inclusi i quattro tipi di arma del client. Restano da integrare i
+silenziatori opzionali, i rumori degli impatti e delle morti, le reazioni
+vocali e le manovre specifiche verso coperture e posizioni di vantaggio.
+Le varianti di attacco usano la ricerca e il combattimento locali.
+La consapevolezza del timer usa ancora 0,5. Il sistema di gruppo copre
+le guardie ostili istanziate nelle scene EVTH. Le quattro scene speciali
+M01 usano ancora EVT3. I sensi specifici di T01S03 restano separati.
+
+Prove
+Il test host controlla i quattro raggi e il silenziatore, la scadenza,
+la reazione ritardata, il secondo sparo, la notifica ai compagni e il
+mantenimento dello stato di una guardia in allerta in una scena sintetica.
+M02S01 verifica il gruppo di enemy2 ed enemy3. M02S03 verifica le risposte
+di enemy1. Il test di M06S03 riconosce l'ingresso in acqua. Il fucile
+subacqueo richiesto dallo script di avvio è ancora da integrare.
+
+Vita3K
+Release ATTRIBUTE2=12, PROFILE e NOLF_VERIFY off. Verificati eboot.bin e
+3013 file dati nel profilo isolato. Il tour ha caricato 61 scene uniche
+con loaded=1, active=1 e gl=0. Nel log restano 1591 messaggi Unhandled
+EXC_BAD_ACCESS. Tour disattivato. Nessuna prova manuale o profilazione.
+Il completamento della campagna resta da verificare.

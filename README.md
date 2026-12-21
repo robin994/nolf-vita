@@ -1,6 +1,10 @@
 # NOLF 1 per PS Vita
 
-La build 00.20 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
+La build 00.21 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
+
+## Udito e gruppi nella 00.21
+
+Le guardie possono sentire gli spari e avvisare i compagni. Il raggio dipende dall’arma e dalle capacità uditive della guardia. Lo stesso sistema inoltra gli avvistamenti dei corpi. Aggiornare insieme il VPK e i dati EVTH. [Prove e limiti](docs/mission-0021.txt)
 
 ## Corpi e allarmi nella 00.20
 

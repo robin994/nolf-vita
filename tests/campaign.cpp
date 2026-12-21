@@ -158,10 +158,10 @@ static void device_actions(const std::string& dir,walk::Collision& map){
     rewind(f);
     assert(map.load(f));fclose(f);
     navigation::load(nullptr,map);
-    unsigned char header[120];
+    unsigned char header[140];
     f=fopen((dir+"M10S01.evt").c_str(),"rb");
     assert(f && fread(header,sizeof header,1,f));fclose(f);
-    assert(!memcmp(header,"EVTG",4));
+    assert(!memcmp(header,"EVTH",4));
     {
         f=tmpfile();
         assert(f && fwrite(header,sizeof header,1,f));
@@ -188,7 +188,12 @@ static void device_actions(const std::string& dir,walk::Collision& map){
         s.actors.push_back({"victim",{0,45,55},{0,45,55},3,1});
         s.actors.push_back({"witness",{-90,45,55},{-90,45,55},3,2});
         s.actors.push_back({"removed",{120,45,120},{120,45,120},3,2});
+        s.actors.push_back({"partner",{-110,45,95},{-110,45,95},3,2});
+        auto& partner=s.actors.back();
+        partner.senseGroup=7;partner.vision.enabled=false;
+        partner.bodySense.groupFirst="msg player (objective add 5993)";
         auto& witness=s.actors[1];
+        witness.senseGroup=7;
         witness.yaw=1.5707963f;
         witness.vision.enabled=false;
         witness.bodySense.radius=500;witness.bodySense.delay=.3f;
@@ -206,9 +211,10 @@ static void device_actions(const std::string& dir,walk::Collision& map){
         assert(!witness.bodySense.pending && witness.bodySense.seen.none());
         map.doors.pop_back();
         for(int i=0;i<4;i++)tick();
-        assert(witness.bodySense.pending && !script::has(5996));
+        assert(witness.bodySense.pending && !script::has(5996) && !script::has(5993));
         for(int i=0;i<6;i++)tick();
         assert(witness.bodySense.seen.test(0) && witness.bodySense.alarm=="bell");
+        assert(partner.bodySense.seen.test(0) && partner.reacted && script::has(5993));
         assert(!script::has(5996));
         for(int i=0;i<120 && !script::has(5996);i++)tick();
         assert(script::has(5996) && witness.pos.x>58);
@@ -230,6 +236,53 @@ static void device_actions(const std::string& dir,walk::Collision& map){
         mission::frame(.05f,0,false,false,false,true);
         assert(!s.actors[0].body && !s.powder);
         fprintf(stderr,"Body sight delay, obstruction, alarm arrival, removal and decay verified\n");
+    }
+    {
+        f=tmpfile();
+        assert(f && fwrite(header,sizeof header,1,f));
+        unsigned short zero=0;
+        assert(fwrite(&zero,2,1,f));
+        rewind(f);
+        float view[]={0,45,0,0};
+        assert(mission::begin(f,32,map,view));fclose(f);
+        auto& s=mission::s;
+        assert(s.fireSounds[0].nAIFireSoundRadius==2000 && !s.fireSounds[0].integrated);
+        assert(s.fireSounds[1].nAIFireSoundRadius==1500 && !s.fireSounds[1].integrated);
+        assert(s.fireSounds[2].nAIFireSoundRadius==2000 && !s.fireSounds[2].integrated);
+        assert(s.fireSounds[3].nAIFireSoundRadius==64 && s.fireSounds[3].integrated);
+        auto guard=[&](float x,int group){
+            s.actors.push_back({"listener",{x,45,0},{x,45,0},3,2});
+            auto& a=s.actors.back();
+            a.senseGroup=group;a.vision.enabled=false;
+            a.hearing.enabled=1;a.hearing.radius=20;a.hearing.delay=.3f;
+            a.hearing.first="attack";a.hearing.normal="msg player (objective add 5994)";
+            a.hearing.groupFirst="msg player (objective add 5995)";
+        };
+        guard(24,0);guard(-110,0);guard(100,1);guard(-120,0);
+        auto& near=s.actors[0];
+        auto& peer=s.actors[1];
+        auto& other=s.actors[2];
+        auto& busy=s.actors[3];
+        busy.stimulation=1;
+        s.gun=3;s.weapons=9;s.ammo[0]=s.ammo[3]=3;
+        auto tick=[](bool fire=false){return mission::frame(.05f,0,fire,false,false,false);};
+        assert(tick(true)==3 && s.lastFire.bSilenced);
+        assert(near.hearing.pending.serial==1 && !peer.hearing.pending.serial);
+        assert(!script::has(5995) && !near.reacted);
+        for(int i=0;i<6;i++)tick();
+        assert(near.target=="player" && near.lastSeen.z==0 && !near.seesPlayer);
+        assert(script::has(5995) && peer.reacted && !busy.reacted && !other.reacted);
+        script::objective("remove",5995);
+        for(int i=0;i<24;i++)tick();
+        assert(!script::has(5995) && !script::has(5994));
+        other.hearing.radius=500;
+        tick();
+        assert(!other.hearing.pending.serial && !other.reacted);
+        s.gun=0;s.cooldown=0;
+        assert(tick(true)==0 && !s.lastFire.bSilenced);
+        for(int i=0;i<6;i++)tick();
+        assert(script::has(5994) && other.reacted && other.hearing.recorded==2);
+        fprintf(stderr,"Silenced range, delayed hearing, expiration and AIGroup reactions verified\n");
     }
     float camera[]={0,45,0,0};
     for(unsigned tool:{15,22,27}){
@@ -415,9 +468,20 @@ int main(){
             float scale=path.find("M10S02")!=std::string::npos?2:1;
             assert(hook.speed==400 && hook.dims.x==17*scale && hook.dims.y==16*scale && hook.dims.z==17*scale);
         }
+        if(path.find("M02S01")!=std::string::npos){
+            int group=-1,count=0;
+            for(auto& a:s.actors)if(a.name=="enemy2" || a.name=="enemy3"){
+                if(!count)group=a.senseGroup;
+                assert(group>=0 && group==a.senseGroup);
+                ++count;
+            }
+            assert(count==2);
+        }
         if(path.find("M02S03")!=std::string::npos){
             auto guard=std::find_if(s.actors.begin(),s.actors.end(),[](auto& a){return a.name=="enemy1";});
             assert(guard!=s.actors.end() && guard->bodySense.radius>0);
+            assert(guard->hearing.enabled && guard->hearing.first=="sound alarm");
+            assert(guard->hearing.groupFirst=="attack from vantage");
             assert(guard->bodySense.first=="sound alarm" && guard->bodySense.normal=="investigate and search");
             assert(fabsf(guard->bodySense.delay-.3f)<.001f);
         }
@@ -865,9 +929,20 @@ int main(){
             choose(0);awaitVoice(12564);awaitVoice(12565);
             awaitVoice(12570);
         }
+        if(path.find("M02S01")!=std::string::npos){
+            int group=-1,count=0;
+            for(auto& a:s.actors)if(a.name=="enemy2" || a.name=="enemy3"){
+                if(!count)group=a.senseGroup;
+                assert(group>=0 && group==a.senseGroup);
+                ++count;
+            }
+            assert(count==2);
+        }
         if(path.find("M02S03")!=std::string::npos){
             auto guard=std::find_if(s.actors.begin(),s.actors.end(),[](auto& a){return a.name=="enemy1";});
             assert(guard!=s.actors.end() && guard->bodySense.radius>0);
+            assert(guard->hearing.enabled && guard->hearing.first=="sound alarm");
+            assert(guard->hearing.groupFirst=="attack from vantage");
             assert(guard->bodySense.first=="sound alarm" && guard->bodySense.normal=="investigate and search");
             assert(fabsf(guard->bodySense.delay-.3f)<.001f);
         }
