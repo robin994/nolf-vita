@@ -63,14 +63,16 @@ static void checkpoint_tests(const std::string& dir,walk::Collision& map){
     assert(s.health==100 && s.weapons==1 && !s.gun && !s.ammo[1]);
     assert(s.sunglasses && s.lockpick && s.coin);
     assert(std::any_of(s.actors.begin(),s.actors.end(),[](auto& a){return a.hearsCoin;}));
-    s.health=37;s.weapons=11;s.gun=3;s.ammo[3]=2;s.reserve[3]=7;
+    s.scuba=true;s.ammo[4]=1;s.reserve[4]=17;
+    s.health=37;s.weapons=27;s.gun=3;s.ammo[3]=2;s.reserve[3]=7;
     s.zip.owned=true;s.disablers=3;s.lighter=false;s.welder=s.decoder=s.spaceDecoder=true;
     s.kills=4;s.intelCount=2;s.lockpick=s.coin=s.sunglasses=true;
     s.flashlight=s.cameraActive=true;s.reload=1;s.collected=7;
     script::objective("completed",5030);
     script::objective("add",5999);
     auto verify=[&]{
-        assert(s.scene==7 && s.health==37 && s.weapons==11 && s.gun==3);
+        assert(s.scene==7 && s.health==37 && s.weapons==27 && s.gun==3);
+        assert(s.scuba && s.ammo[4]==1 && s.reserve[4]==17);
         assert(s.ammo[3]==2 && s.reserve[3]==7 && s.kills==4 && s.intelCount==2);
         assert(s.zip.owned && s.zip.active<0 && s.disablers==3 && !s.lighter && s.welder && s.decoder && s.spaceDecoder);
         assert(s.lockpick && s.coin && s.sunglasses && !s.flashlight && !s.cameraActive);
@@ -103,7 +105,8 @@ static void checkpoint_tests(const std::string& dir,walk::Collision& map){
     assert(f && fputc(1,f)!=EOF && !fclose(f));
     restored.read(folder);
     assert(restored.latest.serial==1);
-    other.gun=4;
+    other.gun=4;assert(other.valid());
+    other.gun=5;
     assert(!restored.write(folder,other) && restored.failed);
     assert(enter(6,Entry::Fresh) && s.health==100 && !script::has(5999));
     assert(!enter(5,Entry::Fresh,&restored.latest.player));
@@ -111,6 +114,7 @@ static void checkpoint_tests(const std::string& dir,walk::Collision& map){
     verify();
     script::receive("player","resetinventory");
     mission::frame(.01f,0,false,false,false,false);
+    assert(!s.scuba && !s.ammo[4] && !s.reserve[4]);
     assert(!s.weapons && !s.sunglasses && !s.coin && !s.ammo[3] && !s.reserve[3]);
     assert(enter(6,Entry::Retry));
     verify();
@@ -158,10 +162,11 @@ static void device_actions(const std::string& dir,walk::Collision& map){
     rewind(f);
     assert(map.load(f));fclose(f);
     navigation::load(nullptr,map);
-    unsigned char header[140];
+    unsigned char header[173];
     f=fopen((dir+"M10S01.evt").c_str(),"rb");
     assert(f && fread(header,sizeof header,1,f));fclose(f);
-    assert(!memcmp(header,"EVTH",4));
+    assert(!memcmp(header,"EVTI",4));
+    header[169]&=15; // Device fixture excludes the mandatory underwater loadout.
     {
         f=tmpfile();
         assert(f && fwrite(header,sizeof header,1,f));
@@ -283,6 +288,52 @@ static void device_actions(const std::string& dir,walk::Collision& map){
         for(int i=0;i<6;i++)tick();
         assert(script::has(5994) && other.reacted && other.hearing.recorded==2);
         fprintf(stderr,"Silenced range, delayed hearing, expiration and AIGroup reactions verified\n");
+    }
+    {
+        f=tmpfile();
+        assert(f && fwrite(header,sizeof header,1,f));
+        unsigned short zero=0;
+        assert(fwrite(&zero,2,1,f));
+        rewind(f);
+        float view[]={0,45,0,0};
+        assert(mission::begin(f,32,map,view));fclose(f);
+        auto& s=mission::s;
+        auto tick=[](float dt,bool fire=false,bool reload=false){
+            return mission::frame(dt,0,fire,reload,false,false);
+        };
+        map.liquids.push_back({{-160,0,-160},{160,100,160}});
+        for(int i=0;i<160;i++)tick(.1f);
+        assert(s.air==0 && s.health>=94 && s.health<=96);
+        script::receive("player","acquiregear SCUBA Gear");
+        script::receive("player","acquireweapon SpearGun");
+        int health=s.health;
+        for(int i=0;i<26;i++)tick(.1f);
+        assert(s.scuba && s.air==100 && s.health==health && s.gun==4);
+        s.actors.push_back({"diver",{0,45,140},{0,45,140},21,2});
+        s.actors.back().senses=false;
+        walk::Leaf wall{};
+        wall.data.solid=true;wall.data.box={{-30,0,90},{30,120,91}};
+        map.doors.push_back(wall);
+        assert(tick(.01f,true)==12 && s.spears.size()==1 && s.ammo[4]==0);
+        assert(fabsf(s.spears[0].pos.z-30)<.01f);
+        tick(.05f);
+        assert(s.spears.empty() && s.actors[0].hp==2);
+        map.doors.pop_back();
+        tick(.01f,false,true);
+        for(int i=0;i<23;i++)tick(.1f);
+        assert(s.ammo[4]==1 && s.reserve[4]==8);
+        assert(tick(.01f,true)==12 && s.actors[0].hp==2);
+        tick(.05f);
+        assert(s.spears.empty() && s.actors[0].body);
+        s.actors.push_back({"enemy",{0,45,145},{0,45,145},21,2});
+        auto& enemy=s.actors.back();
+        enemy.yaw=3.14159265f;enemy.timer=0;enemy.stimulation=1;
+        tick(.01f);
+        assert(s.spears.size()==1 && s.spears.front().hostile);
+        tick(.06f);
+        assert(s.spears.empty() && s.health==health-80);
+        map.liquids.clear();
+        fprintf(stderr,"Oxygen, recovery, spear travel, wall blocking, reload and impact verified\n");
     }
     float camera[]={0,45,0,0};
     for(unsigned tool:{15,22,27}){
@@ -549,7 +600,19 @@ int main(){
             assert(fabsf(camera[0]-800)<33 && fabsf(camera[2]+1664)<33);
         }
         if(active)for(int i=0;i<60;i++)mission::simulate(map,camera,1.f/60,{0,0,camera[3]});
-        if(path.find("M06S03")!=std::string::npos)assert(map.body.swimming);
+        if(path.find("M06S03")!=std::string::npos){
+            assert(map.body.swimming && s.scuba && s.air==100 && s.actors.size()==10);
+            for(auto& a:s.actors)assert(a.model==21 && !a.senses);
+            for(int j=0;j<4;j++)mission::simulate(map,camera,1.f/60,{0,0,camera[3]});
+            assert(s.gun==4 && s.ammo[4]==1 && s.reserve[4]==9);
+            script::receive("allhell","trigger");
+            mission::frame(.01f,0,false,false,false,false);
+            for(auto& a:s.actors)assert(a.senses);
+            auto& first=s.actors.front();
+            assert(first.name=="froga" && first.pos.x==1792 && first.pos.y==640 && first.pos.z==-1536);
+            fprintf(stderr,"M06S03 SCUBA, delayed SpearGun and AllHell activation verified\n");
+        }
+        if(path.find("M10S01")!=std::string::npos)assert(s.gun==4 && (s.weapons&16) && s.scuba && s.reserve[4]==19);
         if(path.find("M14S02")!=std::string::npos){
             float initial=camera[1];
             script::receive("lift1","trigger");

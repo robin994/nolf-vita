@@ -14,8 +14,8 @@ static constexpr auto saveDir="ux0:data/NOLF10001/";
 static bool restoring;
 #endif
 static_assert(levelCount==campaign::Catalog::size);
-static Mesh cast[22];
-static SharedTexture look[22][2];
+static Mesh cast[26];
+static SharedTexture look[26][2];
 static bool available,active,explore;
 static GLuint atlas;
 static unsigned char widths[128];
@@ -23,7 +23,7 @@ static SharedTexture scope,cable;
 static std::atomic<bool> pulling{false};
 static bool assist,paused,scopeToggle;
 static mission::client::Controls controls;
-static std::vector<short> samples[12];
+static std::vector<short> samples[13];
 static std::atomic<int> decoderVolume{0};
 static std::atomic<int> voiceRequest{-1};
 static std::atomic<bool> quiet{false};
@@ -77,16 +77,16 @@ struct Clip {
     std::vector<unsigned> times;
     std::vector<float> positions;
 };
-static Clip clips[22][4];
-static unsigned vertices[22];
+static Clip clips[26][4];
+static unsigned vertices[26];
 static bool load_poses(FILE* f){
     char magic[4];
-    if(!fread(magic,4,1,f)||memcmp(magic,"ABC9",4))return false;
+    if(!fread(magic,4,1,f)||memcmp(magic,"ABCA",4))return false;
     size_t budget=24*1024*1024;
-    for(int id=0;id<22;id++){
+    for(int id=0;id<25;id++){
         unsigned n;
         if(!fread(&n,4,1,f)||n!=vertices[id])return false;
-        for(int motion=0;motion<((id==0 || id==3)?4:3);motion++){
+        for(int motion=0;motion<((id==0 || id==3 || id==21)?4:3);motion++){
             auto& clip=clips[id][motion];
             unsigned count;
             if(!fread(&count,4,1,f)||count<2||count>512||count*n*12>budget)return false;
@@ -127,7 +127,7 @@ static bool meshes(FILE* f){
         unsigned count=m.count[0]+m.count[1];
         if(fread(m.vertices,24,n,f)!=n||fread(m.indices,2,count,f)!=count)return false;
         for(unsigned j=0;j<count;j++)if(m.indices[j]>=n)return false;
-        for(int k=0;k<(slot>=20?1:2);++k){
+        for(int k=0;k<(slot>=22?1:2);++k){
             auto& skin=look[slot][k];
             unsigned bytes;
             if(!fread(&bytes,4,1,f))return false;
@@ -182,8 +182,8 @@ static void init(){
         else {level=catalog.scenes[0].level;saves.read(saveDir);}
     }
 #endif
-    const char* guns[]={"P38","DRAGUNOV","S&W","DELISLE","SUNGLASSES","LIGHTER","WELDER","CODEDEC","CAMERADIS","ZIPFIRE","ZIPMISS","ZIPLOOP"};
-    for(int i=0;i<12;i++){
+    const char* guns[]={"P38","DRAGUNOV","S&W","DELISLE","SUNGLASSES","LIGHTER","WELDER","CODEDEC","CAMERADIS","ZIPFIRE","ZIPMISS","ZIPLOOP","SPEARGUN"};
+    for(int i=0;i<13;i++){
         char path[80];
         snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.pcm",guns[i]);
         f=fopen(path,"rb");
@@ -401,7 +401,7 @@ static void draw(){
         glPushMatrix();glTranslatef(a.pos.x,a.pos.y,a.pos.z);
         glRotatef(a.yaw*57.29578f,0,1,0);drawMesh(a.model);
         if(a.hostile()){
-            int held=a.model==0?20:21;
+            int held=a.model==0?22:a.model==21?24:23;
             pose(held,motion,clock);drawMesh(held);
         }
         glPopMatrix();
@@ -425,6 +425,12 @@ static void draw(){
             glRotatef(a.yaw*57.29578f,0,1,0);
             drawMesh(a.model);glPopMatrix();
         }
+    }
+    for(auto& dart:s.spears){
+        glPushMatrix();glTranslatef(dart.pos.x,dart.pos.y,dart.pos.z);
+        glRotatef(atan2f(dart.dir.x,dart.dir.z)*57.29578f,0,1,0);
+        glRotatef(-asinf(std::clamp(dart.dir.y,-1.f,1.f))*57.29578f,1,0,0);
+        glScalef(20,20,20);drawMesh(25);glPopMatrix();
     }
     if(s.zip.active>=0 && cable.m_pRenderData){
         // CharacterFX uses the player origin when the PV model has no ZipCord socket.
@@ -452,7 +458,7 @@ static void draw(){
         glFrustumf(-.0132353f,.0132353f,-.008098f,.008098f,.01f,16);
         glMatrixMode(GL_MODELVIEW);glLoadIdentity();
         glScalef(1,1,-1);
-        int weapon=s.gun<2?4+s.gun:6+s.gun;
+        int weapon=s.gun==4?20:s.gun<2?4+s.gun:6+s.gun;
         if(gadget){
             // First-person Pos values from GOTY WEAPONS.TXT.
             static constexpr float offsets[][3]={{.4f,-.8f,1.9f},{.3f,-.5f,1.9f},{.3f,-.8f,1.8f},
@@ -465,8 +471,9 @@ static void draw(){
             int motion=elapsed*1000<clips[weapon][s.gadgetMotion].times.back()?s.gadgetMotion:0;
             pose(weapon,motion,elapsed);
         }else{
-            glTranslatef(.4f,s.gun%2?-1.f:-.5f,s.gun%2?.7f:1.3f);
-            if(s.reload>0)pose(weapon,2,1.55f-s.reload);
+            if(s.gun==4)glTranslatef(.3f,-.8f,.5f);
+            else glTranslatef(.4f,s.gun%2?-1.f:-.5f,s.gun%2?.7f:1.3f);
+            if(s.reload>0)pose(weapon,2,(s.gun==4?2.2f:1.55f)-s.reload);
             else if(s.sinceShot*1000<clips[weapon][1].times.back())pose(weapon,1,s.sinceShot);
             else pose(weapon,0,s.time);
         }
@@ -534,6 +541,10 @@ static void draw(){
         }
         const char* hint=s.hint;
         if(assist && !*hint && s.scene==4 && s.phase && camera[0]<-4150)hint="Dive into the well";
+        if(s.air<100){
+            color(0,0,0,.52f);quad(18,484,116,12);
+            color(.4f,.85f,1,.85f);quad(19,485,s.air*1.13f,10);
+        }
         if(map.body.swimming){
             color(.02f,.24f,.33f,.34f);quad(0,0,960,544);
             if(!mission::inCinema())hint="Circle  Swim up    Left  Dive";

@@ -15,11 +15,11 @@ def actors(index, out):
     base=Skeleton(rez.read(index['CHARS/MODELS/BASEMODEL.ABC']))
     names=['OVERCOATAGENT_ACTION','UNITYCOUNCIL_ACTION','MALEBYSTANDER_CASUAL',
            'MOROCCANAGENT_ACTION','WALTHER','DRAGUNOV','FEMALEBYSTANDER_ACTION','MALEBYSTANDER_STYLE6','S&W','DELISLE','MALEBYSTANDER_STYLE4','UNITYAGENT_ACTION',
-           'BARRET','COIN','DECAY','LIGHTER','CODEDEC','CODEDEC2','CAMERADIS','BUCKLEZIP']
+           'BARRET','COIN','DECAY','LIGHTER','CODEDEC','CODEDEC2','CAMERADIS','BUCKLEZIP','SPEARGUN','FROGMAN_ACTION']
     with (out/'cast.bin').open('wb') as f, (out/'poses.bin').open('wb') as anim:
-        anim.write(b'ABC9')
+        anim.write(b'ABCA')
         for actor in names:
-            weapon=actor in ('WALTHER','DRAGUNOV','S&W','DELISLE','BARRET','COIN','DECAY','LIGHTER','CODEDEC','CODEDEC2','CAMERADIS','BUCKLEZIP')
+            weapon=actor in ('WALTHER','DRAGUNOV','S&W','DELISLE','BARRET','COIN','DECAY','LIGHTER','CODEDEC','CODEDEC2','CAMERADIS','BUCKLEZIP','SPEARGUN')
             if weapon:
                 path='GUNS/MODELS_PV/'+actor+'_PV.ABC'
                 skins=['GUNS/SKINS_PV/'+s+'_PV.DTX' for s in ['CODEDEC' if actor=='CODEDEC2' else actor,'ACTIONHANDS' if actor=='DECAY' else 'CASUALHANDS']]
@@ -31,10 +31,10 @@ def actors(index, out):
                 skins=['CHARS/SKINS/'+actor+s+'.DTX' for s in ['', '_HEAD']]
                 clips=['3stgd','3stwagd','stpn']
                 if actor=='MALEBYSTANDER_STYLE4':clips[2]='dt'
-                if 'AGENT' in actor:
+                if 'AGENT' in actor or actor=='FROGMAN_ACTION':
                     prefix='2' if actor.startswith('OVERCOAT') else '1'
                     clips=[prefix+s for s in ('stguai','strugd','stgufi')]
-            if actor in ('OVERCOATAGENT_ACTION','MOROCCANAGENT_ACTION'):clips.append('dt')
+            if actor in ('OVERCOATAGENT_ACTION','MOROCCANAGENT_ACTION','FROGMAN_ACTION'):clips.append('dt')
             src=rez.read(index[path])
             skeleton=Skeleton(src)
             bindings=[]
@@ -57,7 +57,7 @@ def actors(index, out):
                 anim.write(struct.pack('<%dI'%len(times),*times))
                 anim.write(frames.astype('<f4').tobytes())
         # Bake the RightHand socket onto each hostile's matching keyframes.
-        for actor,gun,prefix in [('OVERCOATAGENT_ACTION','DRAGUNOV','2'),('MOROCCANAGENT_ACTION','WALTHER','1')]:
+        for actor,gun,prefix in [('OVERCOATAGENT_ACTION','DRAGUNOV','2'),('MOROCCANAGENT_ACTION','WALTHER','1'),('FROGMAN_ACTION','SPEARGUN','1')]:
             src=rez.read(index['CHARS/MODELS/'+actor+'.ABC'])
             start=src.index(b'RightHand',src.index(b'Sockets'))
             bone,=struct.unpack_from('<I',src,start-6)
@@ -81,7 +81,12 @@ def actors(index, out):
                 anim.write(struct.pack('<I',len(times)))
                 anim.write(struct.pack('<%dI'%len(times),*times))
                 anim.write(frames[:,:3].transpose(0,2,1).astype('<f4').tobytes())
-    sounds={name:name+'/FIRE' for name in ['P38','DRAGUNOV','S&W','DELISLE','SUNGLASSES','LIGHTER']}
+        spear=model.convert(rez.read(index['GUNS/PROJECTILES/MODELS/SPEAR.ABC']))
+        nv,a,b=struct.unpack_from('<III',spear,8)
+        f.write(spear[8:8+12+24*nv+2*(a+b)])
+        skin=rez.read(index['GUNS/PROJECTILES/SKINS/SPEAR.DTX'])
+        f.write(struct.pack('<I',len(skin))+skin)
+    sounds={name:name+'/FIRE' for name in ['P38','DRAGUNOV','S&W','DELISLE','SUNGLASSES','LIGHTER','SPEARGUN']}
     sounds.update(ZIPFIRE='ZIPCORD/FIRE',ZIPMISS='ZIPCORD/NOTARGET',ZIPLOOP='ZIPCORD/ZIPCORD')
     sounds.update(CAMERADIS='CAM_DIS/ACTIVATE',WELDER='LIGHTER/ALTFIRE',CODEDEC='CODE_DEC/ACTIVATE')
     for weapon,sample in sounds.items():
@@ -100,7 +105,7 @@ def weapons(index,generic=False):
         if re.search(r'(?m)^Integrated\s*=\s*1',mod) and re.search(r'(?im)^Socket\s*=\s*"Silencer"',mod):
             integrated.add(re.search(r'(?m)^Name\s*=\s*"([^"]+)"',mod)[1].lower())
     noise=bytearray()
-    for gun in (('P38','Dragunov','Revolver','Delisle') if generic else ('P38','Dragunov')):
+    for gun in (('P38','Dragunov','Revolver','Delisle','SpearGun') if generic else ('P38','Dragunov')):
         block=next(b for b in data.split('[') if re.search(r'(?m)^Name\s*=\s*"'+gun+'"',b))
         values=dict(re.findall(r'(?m)^(\w+)\s*=\s*([0-9.]+)',block))
         result.extend(struct.pack('<5i2f',*(int(values[k]) for k in
@@ -167,7 +172,8 @@ def logic(index,out):
             rows=re.findall(r'(?im)^(?:Required|Default)'+field+r'\s*=\s*"([^"]*)"',block)
             items={item.strip().lower() for row in rows for item in row.split(',')}
             return sum(1<<j for j,name in enumerate(names) if name in items)
-        arms=mask('Weapons',('p38','dragunov','revolver','delisle'))
+        arms=mask('Weapons',('p38','dragunov','revolver','delisle','speargun'))
+        arms|=mask('Gear',('scuba gear',))<<5
         tools=mask('Gadgets',('barrette','coin','decay powder','barrettepoison','sunglasses','lighter','welder','code breaker'))
         if mask('Ammo',('welder',)):tools|=64
         for name in re.findall(r'(?im)^Level\d+\s*=.*?([MT]\d\dS\d\d)',block):
@@ -178,7 +184,7 @@ def logic(index,out):
         data=rez.read(index['WORLDS/'+level+'.DAT'])
         with (out/(level+'.evt')).open('wb') as f:
             guns=weapons(index,generic)
-            f.write(b'EVTH'+guns[4:]+bytes(loadouts[level]) if generic else guns)
+            f.write(b'EVTI'+guns[4:]+bytes(loadouts[level]) if generic else guns)
             placed=list(objects(data))
             if generic:
                 ai_doors=[o['Name'].lower().encode('latin1') for o in placed
@@ -196,6 +202,8 @@ def logic(index,out):
                 if level=='T01S03' and o['class']=='KeyFramer':
                     write_target(f,o,placed)
                 tag=o['class']
+                if devices.tool(o) in ('SCUBA','SPEARS'):
+                    tag='WeaponItem'
                 if level=='T01S03' and tag=='Prop' and o['Name']=='Dummy1':
                     cmd=o['DeathTriggerMessage'].encode('latin1')
                     f.write(struct.pack('<48s40s4fIIi3fIH',b'dummy1',b'PoisonDummy',*o['Pos'],0,
@@ -245,7 +253,13 @@ def logic(index,out):
                 if generic and tag=='WeaponItem':
                     if devices.tool(o):
                         o['Pos']=floor.position(o,devices.handheld(devices.tool(o))['Filename'])
-                    props.append(o.get('WeaponType','').lower().encode('latin1'))
+                    item=o.get('WeaponType','').lower()
+                    if devices.tool(o)=='SCUBA':item='scuba gear'
+                    if devices.tool(o)=='SPEARS':
+                        count=sum(int(o['AmmoCount'+str(j)]) for j in range(1,11) if o.get('AmmoType'+str(j))=='Spear')
+                        item='spears '+str(count)
+                    if item=='speargun':item+=' '+str(int(o['AmmoAmount']))
+                    props.append(item.encode('latin1'))
                     if o.get('PickupTriggerMessage'):props.append(o['PickupTriggerMessage'].encode('latin1'))
                 if generic and tag=='Lock' and o.get('UnlockCommand'):
                     props.append(o['UnlockCommand'].encode('latin1'))

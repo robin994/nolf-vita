@@ -12,8 +12,8 @@ struct Checkpoint {
     script::Goals goals{};
     bool valid()const{
         if(!scene || scene>campaign::Catalog::size || !health || health>100 ||
-           gun>=4 || weapons>15 || (weapons && !(weapons&(1u<<gun))) ||
-           items>65535 || ((items>>10)&7)>5 || kills>65535 || intel>65535)return false;
+           gun>=5 || weapons>31 || (weapons && !(weapons&(1u<<gun))) ||
+           items>0x7fffff || ((items>>16)&1)+((items>>17)&31)>20 || ((items>>10)&7)>5 || kills>65535 || intel>65535)return false;
         for(int i=0;i<4;i++)if(ammo[i]>100 || reserve[i]>400)return false;
         for(auto& list:goals.ids){
             bool ended=false;

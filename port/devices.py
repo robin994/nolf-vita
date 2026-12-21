@@ -3,9 +3,11 @@ import struct
 import rez
 
 def tool(o):
+    if o['class']=='GearItem' and o.get('GearType')=='SCUBA Gear':return 'SCUBA'
+    if o['class']=='AmmoBox' and any(o.get('AmmoType'+str(j))=='Spear' for j in range(1,11)):return 'SPEARS'
     if o['class']!='WeaponItem':return None
     name=o['WeaponType'].lower().split(',')[0]
-    return {'zipcord':'BUCKLEZIP','camera disabler':'CAMERADIS','lighter':'LIGHTER','code breaker':'CODEDEC','space code breaker':'CODEDEC'}.get(name)
+    return {'speargun':'SPEARGUN','zipcord':'BUCKLEZIP','camera disabler':'CAMERADIS','lighter':'LIGHTER','code breaker':'CODEDEC','space code breaker':'CODEDEC'}.get(name)
 
 
 def slots(level,placed,intel):
@@ -24,6 +26,9 @@ def slots(level,placed,intel):
 
 
 def handheld(name):
+    if name in ('SCUBA','SPEARS'):
+        obj='SCUBAGEAR' if name=='SCUBA' else 'AMMOBOX'
+        return dict(Filename='POWERUPS/MODELS/'+obj+'.ABC',Skin='POWERUPS/SKINS/'+obj+'.DTX')
     return dict(Filename='GUNS/MODELS_HH/'+name+'_HH.ABC',Skin='GUNS/SKINS_HH/'+name+'_HH.DTX')
 
 

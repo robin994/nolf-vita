@@ -226,3 +226,13 @@ group=method((game/'ObjectDLL/AIGroup.cpp').read_text(encoding='latin1'),'void A
 group=group[group.index('if ( !pAIMember )'):group.rindex('\n\t\t}')]
 group=re.sub(r'const char\* szReaction.*?#endif','',group,flags=re.S)
 (out/'group_reaction.inc').write_text(group)
+
+# PlayerObj's single-player oxygen loss, recovery and choke damage.
+player=(game/'ObjectDLL/PlayerObj.cpp').read_text(encoding='latin1')
+air=method(player,'void CPlayerObj::UpdateAirLevel()')
+constants=''.join('constexpr float '+key+'='+re.search(r'#define\s+'+key+r'\s+([0-9.f]+)',player)[1]+';\n'
+                  for key in ('MAX_AIR_LEVEL','FULL_AIR_LOSS_TIME','FULL_AIR_REGEN_TIME'))
+air=air[air.index('if (IsLiquid'):air.rindex('}')]
+air=air.replace('IsLiquid(m_eContainerCode) && !m_damage.HasAirSupply()', 'submerged && !s.scuba')
+air=air[:air.index('DamageStruct damage;')]+'choke += 5.0f*fDeltaTime;\n'+air[air.index('m_fDamageTime -='):]
+(out/'air.inc').write_text(constants+air.replace('IsMultiplayerGame()', 'false'))

@@ -97,7 +97,7 @@ std::deque<std::pair<string,string>> queue;
 float *cam;
 walk::Collision *world;
 string target;
-Gun guns[4];
+Gun guns[5];
 Random lockRandom;
 string lower(string v){
     for(char& c:v)c=char(tolower((unsigned char)c));
@@ -139,7 +139,7 @@ Actor* actor(const string& n){
 }
 void add(const string& name,Point p,int model,bool sniper=false){
     if(s.actors.size()>=128)return;
-    s.actors.push_back({name,p,p,model,model==3?2:1,sniper?8.f:1.f,0,sniper,{}});
+    s.actors.push_back({name,p,p,model,(model==3 || model==21)?2:1,sniper?8.f:1.f,0,sniper,{}});
     s.actors.back().burst.random.seed=unsigned(s.actors.size())*7919u;
     s.actors.back().aimSeed=unsigned(s.actors.size())*2654435761u;
 }
@@ -331,6 +331,12 @@ Object* cameraTarget(float pitch){
     return candidate;
 }
 void acquire(int id){
+    if(id==4){
+        if(!s.capacity[id])return;
+        if(!(s.weapons&16)){s.ammo[4]=1;s.reserve[4]=std::clamp(s.reserve[4]-1,9,19);}
+        s.weapons|=16;
+        return;
+    }
     if(!(s.weapons&(1u<<id))){
         s.ammo[id]=s.capacity[id];
         s.reserve[id]=4*s.capacity[id];
@@ -411,21 +417,22 @@ void dispatch(const string& n,const string& m){
     if(n=="player"){
         if(m=="resetinventory"){
             s.weapons=0;s.reload=s.cooldown=s.recoil=0;
-            for(int i=0;i<4;i++)s.ammo[i]=s.reserve[i]=0;
+            for(int i=0;i<5;i++)s.ammo[i]=s.reserve[i]=0;
             s.lockpick=s.poison=s.coin=s.powder=s.sunglasses=s.cameraActive=false;
-            s.zip.owned=false;
+            s.scuba=false;s.zip.owned=false;
             s.disablers=0;
             s.lighter=s.welder=s.decoder=s.spaceDecoder=false;
             s.equip(Gadget::None);
         }
         if(s.scene>4 && (starts(m,"acquireweapon ") || starts(m,"changeweapon "))){
             auto name=m.substr(m.find(' ')+1);
-            int id=name=="p38"?0:name=="dragunov"?1:name=="revolver"?2:name=="delisle"?3:-1;
+            int id=name=="p38"?0:name=="dragunov"?1:name=="revolver"?2:name=="delisle"?3:name=="speargun"?4:-1;
             if(id>=0 && s.capacity[id]){
                 if(starts(m,"acquireweapon "))acquire(id);
                 if(s.weapons&(1u<<id)){s.gun=id;s.reload=0;s.equip(Gadget::None);}
             }
         }
+        if(m=="acquiregear scuba gear")s.scuba=true;
         if(m=="acquireweapon zipcord")s.zip.owned=true;
         if(m=="acquireweapon camera disabler")s.disablers=5;
         if(m=="acquireweapon lighter")s.lighter=true;
@@ -481,6 +488,13 @@ void dispatch(const string& n,const string& m){
         if(o && (starts(n,"cleaner") || starts(n,"senemy") || starts(n,"hostage") || starts(n,"charge")))
             add(n,o->h.pos,starts(n,"hostage")?6:3);
     }else if(auto a=actor(n)){
+        if(starts(m,"teleport ") && a->model==21){
+            auto point=findObj(m.substr(9));
+            if(point && !strcmp(point->h.type,"TeleportPoint")){
+                a->pos=a->goal=point->h.pos;a->yaw=point->h.yaw;
+                a->path.clear();a->pursuit.clear();a->search=0;a->visionCheck=0;
+            }
+        }
         if(starts(m,"patrol "))patrolCommand(*a,m);
         if(m=="idle")a->patrol={};
         auto dest=m.find("dest=");
@@ -584,6 +598,17 @@ void interact(bool use,float pitch){
                 else if(item=="code breaker" || item=="space code breaker"){
                     if(s.decoder)continue;
                     s.decoder=true;s.spaceDecoder=item=="space code breaker";
+                }
+                else if(item=="scuba gear")s.scuba=true;
+                else if(starts(item,"speargun ") || starts(item,"spears ")){
+                    int count=atoi(item.c_str()+item.find(' ')+1);
+                    if(count<1 || count>20)continue;
+                    if(starts(item,"speargun ")){
+                        s.weapons|=16;s.gun=4;s.reload=0;s.equip(Gadget::None);
+                    }
+                    int total=std::min(20,s.ammo[4]+s.reserve[4]+count);
+                    if(s.weapons&16)s.ammo[4]=1;
+                    s.reserve[4]=total-s.ammo[4];
                 }
                 else if(item=="zipcord")s.zip.owned=true;
                 else if(item=="camera disabler"){
@@ -724,9 +749,11 @@ void interact(bool use,float pitch){
     drain();
     if(script::done(5014))s.exit=true;
 }
+#include "scuba_runtime.inc"
 void shoot(float pitch){
     auto& gun=guns[s.gun];
     Point p=eye(),dir=trajectory(gun,cam[3],pitch,s.spread);
+    if(s.gun==4){s.spears.push_back({p,dir});return;}
     if(s.scene==2 && !s.phase){
         for(auto& door:world->doors)if(!strcmp(door.data.name,"hinge")){
             auto b=door.data.box;
@@ -773,15 +800,7 @@ void shoot(float pitch){
         }
         return;
     }
-    auto hit=client::resolve(s.actors,candidate);
-    if(!hit)return;
-    hit->hp=std::max(0,hit->hp-(s.gun?2:1));
-    if(hit->hp)return;
-    if(hit->hostile()){
-        ++s.kills;hit->body=true;hit->deathTime=s.time;
-    }
-    if(auto o=findObj(hit->name))for(auto& cmd:o->cmds)script::run(cmd.c_str());
-    if(!hit->hostile())s.failed=true;
+    wound(client::resolve(s.actors,candidate),s.gun?2:1);
 }
 // Adapt the PC state to our local path and weapon services. The original
 // constructor sets IgnoreVisibility for this scripted assassination.
@@ -1005,9 +1024,10 @@ void think(Actor& a,float dt){
             auto to=a.pursuit.empty()?a.lastSeen:a.pursuit.back().point;
             if(hypotf(to.x-a.pos.x,to.z-a.pos.z)>(a.pursuit.size()>1?5:48)){
                 a.yaw=atan2f(to.x-a.pos.x,to.z-a.pos.z);
-                auto next=advanceHuman(a.pos,to,dt,false,false);
+                auto next=advanceHuman(a.pos,to,dt,false,a.model==21);
                 float y=a.pos.y;
-                if(world->stand(next.x,next.z,y)){
+                if(a.model==21 && world->clearColumn(next.x,next.z,next.y))a.pos=a.goal=next;
+                else if(a.model!=21 && world->stand(next.x,next.z,y)){
                     a.pos=a.goal={next.x,y,next.z};
                 }
             }
@@ -1022,6 +1042,15 @@ void think(Actor& a,float dt){
     if(sample || a.search<=0){a.lastSeen=p;a.search=3;a.searchPlanned=false;}
     a.yaw=atan2f(a.lastSeen.x-a.pos.x,a.lastSeen.z-a.pos.z);
     Point impact{};
+    if(a.model==21){
+        if((a.timer-=dt)<=0 && sense.m_bStimulationFull && world->visible(muzzle,p)){
+            auto aim=aimHuman(p,.1f,a.aimSeed);
+            float d=distance(muzzle,aim);
+            if(d>0)s.spears.push_back({muzzle,{(aim.x-muzzle.x)/d,(aim.y-muzzle.y)/d,(aim.z-muzzle.z)/d},20,true});
+            a.timer=2.2f;a.burst.animation=.3f;
+        }
+        return;
+    }
     if((a.timer-=dt)<=0 && sense.m_bStimulationFull && world->visible(muzzle,p) && attack(a,p,dt,impact)){
         if(hypotf(impact.x-p.x,impact.z-p.z)<18 && impact.y<p.y+16 && world->visible(muzzle,impact)){
             s.health=std::max(0,s.health-7);s.hurt=.25f;
@@ -1073,6 +1102,8 @@ static Checkpoint capture(){
     c.scene=s.scene;c.health=s.health;c.gun=s.gun;c.weapons=s.weapons;
     c.items=s.lockpick|(s.coin<<1)|(s.powder<<2)|(s.poison<<3)|(s.sunglasses<<4)|
             (s.lighter<<5)|(s.welder<<6)|(s.decoder<<7)|(s.spaceDecoder<<8)|512u|(s.disablers<<10)|8192u|(s.zip.owned<<14)|32768u;
+    // Use spare inventory bits to keep the 00.21 save record size.
+    c.items|=(unsigned(s.ammo[4])<<16)|(unsigned(s.reserve[4])<<17)|(unsigned(s.scuba)<<22);
     c.kills=s.kills;c.intel=s.intelCount;
     for(int i=0;i<4;i++){c.ammo[i]=s.ammo[i];c.reserve[i]=s.reserve[i];}
     c.goals=script::goals();
@@ -1094,17 +1125,18 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
     }
     s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && (magic[3]<'A' || magic[3]>'H')))return false;
-    unsigned gunCount=magic[3]>='6'?4:2;
+    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && (magic[3]<'A' || magic[3]>'I')))return false;
+    unsigned gunCount=magic[3]>='I'?5:magic[3]>='6'?4:2;
     if(fread(guns,sizeof(Gun),gunCount,f)!=gunCount)return false;
-    if(magic[3]>='H')for(auto& gun:s.fireSounds){
+    if(magic[3]>='H')for(unsigned j=0;j<gunCount;j++){
+        auto& gun=s.fireSounds[j];
         if(!fread(&gun.nAIFireSoundRadius,4,1,f) || !fread(&gun.integrated,1,1,f) ||
            !(gun.nAIFireSoundRadius>=0 && gun.nAIFireSoundRadius<=100000) || gun.integrated>1)return false;
     }
     unsigned intelSlots=0;
     if(magic[3]>='C'){
         unsigned char arms,tools;
-        if(!fread(&arms,1,1,f) || arms>15 || !fread(&tools,1,1,f) || (magic[3]=='C' && tools>31))return false;
+        if(!fread(&arms,1,1,f) || arms>(magic[3]>='I'?63:15) || !fread(&tools,1,1,f) || (magic[3]=='C' && tools>31))return false;
         if(magic[3]>='E'){
             unsigned char charges;
             if(!fread(&charges,1,1,f) || charges>5)return false;
@@ -1115,6 +1147,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
                 s.zip.owned=owned;
             }
         }
+        s.scuba=arms&32;arms&=31;
         s.weapons=arms;s.gun=0;
         while(arms && !(arms&(1u<<s.gun)))++s.gun;
         s.lockpick=tools&1;s.coin=tools&2;s.powder=tools&4;
@@ -1137,17 +1170,19 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
         }
     }
     navigation::bindDoors(map);
-    for(int i=0;i<(magic[3]>='6'?4:2);++i){
+    for(unsigned i=0;i<gunCount;++i){
         auto& g=guns[i];
         if(g.nMinPerturb<0 || g.nMinPerturb>g.nMaxPerturb || g.nMaxPerturb>1000 ||
            g.clip<1 || g.clip>100 || g.range<1 || g.delay<=0 || !(g.decay>0 && g.decay<5) ||
            !(g.recoil>=0 && g.recoil<90))return false;
         s.ammo[i]=s.capacity[i]=g.clip;
-        s.reserve[i]=g.clip*4;
+        s.reserve[i]=i==4?19:g.clip*4;
         if(!(s.weapons&(1u<<i)))s.ammo[i]=s.reserve[i]=0;
     }
     if(restore){
         if(incoming.gun>=gunCount || incoming.weapons>=(1u<<gunCount))return false;
+        s.ammo[4]=(incoming.items>>16)&1;s.reserve[4]=(incoming.items>>17)&31;
+        s.scuba=incoming.items&(1u<<22);
         s.health=incoming.health;s.kills=incoming.kills;s.intelCount=incoming.intel;
         s.gun=incoming.gun;s.weapons=incoming.weapons;
         s.lockpick=incoming.items&1;s.coin=incoming.items&2;s.powder=incoming.items&4;
@@ -1165,7 +1200,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
         }
         if(scene==52 && !saved && entry==script::Entry::Continue){
             s.weapons=0;
-            for(int i=0;i<4;i++)s.ammo[i]=s.reserve[i]=0;
+            for(int i=0;i<5;i++)s.ammo[i]=s.reserve[i]=0;
             s.lockpick=s.coin=s.powder=s.poison=false;
         }
     }
@@ -1379,9 +1414,9 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
             if(type=="CinematicTrigger" && (o.flags&StartOn))cinemaMessage(o,"on");
             if(!(o.flags&4) && starts(type,"AI_BAD_") &&
                (type.find("Guard")!=string::npos || type.find("Agent")!=string::npos ||
-                type=="AI_BAD_Cosmonaut" || type=="AI_BAD_Paratrooper")){
+                type=="AI_BAD_Frogman" || type=="AI_BAD_Cosmonaut" || type=="AI_BAD_Paratrooper")){
                 if(s.actors.size()>=128)return false;
-                add(o.h.name,o.h.pos,3);
+                add(o.h.name,o.h.pos,type=="AI_BAD_Frogman"?21:3);
                 auto& guard=s.actors.back();
                 guard.yaw=o.h.yaw;
                 guard.bodySense=o.bodySense;guard.hearing=o.hearing;
@@ -1463,6 +1498,7 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
             return -1;
         }
     }
+    updateAir(dt);
     s.time+=dt;s.sinceShot+=dt;s.cooldown-=dt;s.hurt-=dt;
     script::update(dt);drain();
     auto& bodies=s.visibleBodies;
@@ -1507,15 +1543,16 @@ int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
         s.ammo[s.gun]+=count;s.reserve[s.gun]-=count;
     }
     if(s.gadget==Gadget::Powder && !s.powder && s.time-s.gadgetStart>=1.5f)s.equip(Gadget::None);
-    if(swap && s.weapons){s.equip(Gadget::None);s.sinceShot=10;do{s.gun=(s.gun+1)%4;}while(!(s.weapons&(1u<<s.gun)));s.reload=0;s.cooldown=.35f;}
-    if(s.gadget==Gadget::None && s.weapons && reload && s.reserve[s.gun] && s.reload<=0 && s.ammo[s.gun]<guns[s.gun].clip)s.reload=1.55f;
+    if(swap && s.weapons){s.equip(Gadget::None);s.sinceShot=10;do{s.gun=(s.gun+1)%5;}while(!(s.weapons&(1u<<s.gun)));s.reload=0;s.cooldown=.35f;}
+    if(s.gadget==Gadget::None && s.weapons && reload && s.reserve[s.gun] && s.reload<=0 && s.ammo[s.gun]<guns[s.gun].clip)s.reload=s.gun==4?2.2f:1.55f;
     if(s.gadget==Gadget::None && s.weapons && fire && s.cooldown<=0 && s.reload<=0 && s.ammo[s.gun]){
         --s.ammo[s.gun];s.cooldown=guns[s.gun].delay*.001f;
         s.lastFire={s.time,s.gun,bool(s.fireSounds[s.gun].integrated),eye(),s.lastFire.serial+1};
-        s.sinceShot=0;sound=s.gun;shoot(pitch);drain();
+        s.sinceShot=0;sound=s.gun==4?12:s.gun;shoot(pitch);drain();
         s.recoil=guns[s.gun].recoil*.01745329f;
         s.decay=s.recoil/guns[s.gun].decay;
     }
+    updateSpears(dt);drain();
     bool defending=false;
     for(auto& a:s.actors)if(a.hp){think(a,dt);defending|=a.assassin;}
     drain();

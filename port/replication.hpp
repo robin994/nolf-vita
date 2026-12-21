@@ -9,7 +9,7 @@ struct Entity {
     float timer,yaw;
     bool assassin,walking,body;
     float deathTime;
-    bool hostile()const{return model==0 || model==3;}
+    bool hostile()const{return model==0 || model==3 || model==21;}
 };
 void reset();
 void publish(const std::vector<Actor>&);

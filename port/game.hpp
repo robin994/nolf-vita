@@ -68,7 +68,7 @@ struct Actor {
     int senseGroup=-1;
     bool reacted=false;
     Point bodyPosition()const{return {pos.x,pos.y-36,pos.z};}
-    bool hostile() const {return model==0 || model==3;}
+    bool hostile() const {return model==0 || model==3 || model==21;}
 };
 enum class Gadget { None, Barrette, Coin, Powder, Lighter, Decoder, SpaceDecoder, Disabler, Zipcord };
 struct Zipcord {
@@ -81,10 +81,18 @@ struct Zipcord {
     int trigger(const walk::Collision&,Point,float,float,bool,float);
     void pull(walk::Collision&,float*,float);
 };
+struct Spear {
+    Point pos,dir;
+    float life=20;
+    bool hostile=false;
+};
 struct Session {
+    bool scuba=false;
+    float air=100,damageTime=0,choke=0;
+    std::vector<Spear> spears;
     std::vector<SecurityCamera> cameras;
     std::vector<Point> visibleBodies;
-    FireSound fireSounds[4];
+    FireSound fireSounds[5];
     FireEvent lastFire;
     Zipcord zip;
     Gadget gadget=Gadget::None;
@@ -96,7 +104,7 @@ struct Session {
     }
     std::vector<Actor> actors;
     Point mark;
-    int scene,phase,kills,health,gun,ammo[4],capacity[4],reserve[4],goal,disarmed,rescues,searches,routes;
+    int scene,phase,kills,health,gun,ammo[5],capacity[5],reserve[5],goal,disarmed,rescues,searches,routes;
     float time,sinceShot,cooldown,reload,hurt,spread,recoil,decay;
     bool failed,exit,marked,grounded;
     const char* hint;

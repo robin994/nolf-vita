@@ -1,0 +1,32 @@
+00.22 · Combattimento subacqueo
+
+La conversione EVTI include il fucile subacqueo e la dotazione obbligatoria
+di M10. Il fucile usa un dardo per caricatore. La selezione iniziale in M10
+fornisce 20 dardi in totale, lo script di M06S03 ne fornisce 10. Il checkpoint
+conserva arma, munizioni e SCUBA nei bit liberi dell'inventario.
+
+La routine di PlayerObj::UpdateAirLevel usa la posizione degli occhi nei
+volumi liquidi. Senza SCUBA l'aria si esaurisce in 15 secondi e il danno
+successivo è 5 punti al secondo. Il recupero completo richiede 2,5 secondi.
+Il proiettile percorre 3000 unità al secondo e dura fino a 20 secondi.
+Il controllo del segmento di volo considera la geometria e gli attori.
+
+M06S03 usa dieci AI_BAD_Frogman. Il test host invia il comando AllHell
+direttamente per verificare i punti di ingresso degli avversari. I test
+isolati controllano ossigeno, SCUBA, blocco del dardo contro una porta,
+ricarica e impatto in entrambe le direzioni. Queste prove non verificano
+il percorso del giocatore o il completamento della missione.
+
+Limiti
+Il movimento di inseguimento usa il nuoto, le animazioni dei sommozzatori
+sono generiche. Danno, cadenza e dispersione dei nemici sono approssimati.
+Mancano il recupero dei dardi, la rottura, gli effetti d'impatto, il suono
+in volo e le munizioni avvelenate. La barra dell'aria è provvisoria.
+
+Verifiche della release
+./test.sh completato con ASan e UBSan, incluse le quattro scene separate di
+M01 sul computer, 26 mesh e 78 clip. In Vita3K il tour di caricamento senza
+input ha registrato 61 scene uniche con loaded=1, active=1 e gl=0. M06S03
+ha registrato 10 attori. Restano 1601 messaggi Unhandled EXC_BAD_ACCESS
+da diagnosticare. Verificati eboot.bin e 3014 file aggiornati nel profilo
+isolato. Tour disattivato. ATTRIBUTE2=12, PROFILE e NOLF_VERIFY disattivati.
