@@ -20,7 +20,7 @@ target_link_libraries(probe PRIVATE vitaGL vitashark mathneon SceShaccCgExt taih
   ScePower_stub stdc++ m z c)
 vita_create_self(eboot.bin probe ${self_flags})
 set(VITA_MKSFOEX_FLAGS "-d ATTRIBUTE2=12")
-vita_create_vpk(${ID}.vpk ${ID} eboot.bin VERSION "00.14" NAME "NOLF Vita" FILE upstream/nolf/assets/modern/rez/MENU/SPRTEX/MAINMENU1B.dtx menu.dtx build/generated/model.bin model.bin)
+vita_create_vpk(${ID}.vpk ${ID} eboot.bin VERSION "00.15" NAME "NOLF Vita" FILE upstream/nolf/assets/modern/rez/MENU/SPRTEX/MAINMENU1B.dtx menu.dtx build/generated/model.bin model.bin)
 set(R ${CMAKE_CURRENT_SOURCE_DIR}/upstream/nolf/src/modern/render)
 file(GLOB core "${R}/mr_*.cpp")
 list(REMOVE_ITEM core "${R}/mr_window.cpp" "${R}/mr_main.cpp")

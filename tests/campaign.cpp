@@ -201,6 +201,9 @@ int main(){
             }
             std::copy(doors.begin(),doors.end(),map.doors.begin());
             if(berlin){assert(visits==4);berlinVerified=true;}
+            if((row.level==4 && a.name=="enemy4") || (row.level==6 && a.name=="guard11") ||
+               (row.level==17 && a.name=="guard6") || (row.level==30 && a.name=="guard10") ||
+               (row.level==41 && a.name=="guard4"))assert(visits>=original.size());
             if(visits>=original.size())++traversed;
             else fprintf(stderr,"Unfinished patrol %s %s %u/%zu\n",levels[row.level],a.name.c_str(),visits,original.size());
         }
@@ -479,6 +482,8 @@ int main(){
                 }
                 assert(false);return false;
             };
+            auto stasi=std::find_if(s.actors.begin(),s.actors.end(),[](auto& a){return a.name=="stasi10";});
+            assert(stasi!=s.actors.end() && stasi->patrol.waitingForRoute);
             assert(!guardRoute());
             script::receive("garagedoorswitch","trigger");
             for(int j=0;j<20;j++)dialogueFrame();
@@ -488,6 +493,19 @@ int main(){
             assert(!s.failed && !gate.data.locked && gate.open && gate.notified);
             assert(!map.blocked(entrance));
             assert(guardRoute());
+            assert(!stasi->patrol.waitingForRoute && stasi->patrol.m_iDirNode==0);
+            assert(stasi->pos.z>1344 && !stasi->patrol.steps.empty());
+            auto resumed=*stasi;
+            const auto openGarage=map.doors;
+            for(int j=0;j<4800 && resumed.patrol.arrivals<2 && !resumed.patrol.nodes.empty();j++){
+                resumed.patrol.update(resumed,.05f);
+                for(auto& d:map.doors)if(d.open && !d.notified){
+                    d.update(.05f,resumed.pos);d.openedEvent();
+                }
+            }
+            std::copy(openGarage.begin(),openGarage.end(),map.doors.begin());
+            assert(resumed.patrol.arrivals==2);
+            fprintf(stderr,"stasi10 resumed %u x=%g z=%g\n",resumed.patrol.arrivals,resumed.pos.x,resumed.pos.z);
             assert(!blocker.data.solid && fabsf(panel.offset.y-156)<.01f);
             for(int j=1;j<=10;j++){
                 auto& d=leaf("garagedoor"+std::to_string(j));
@@ -605,7 +623,7 @@ int main(){
         }
     }
     fprintf(stderr,"Initial patrols reaching every node %d/%d\n",traversed,patrols);
-    assert(berlinVerified && patrols>=150 && traversed>=136);
+    assert(berlinVerified && patrols>=150 && traversed>=141);
     assert(volumes==52);
     checkpoint_tests(dir,map);
     return errors!=0;

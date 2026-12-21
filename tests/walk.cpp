@@ -26,4 +26,26 @@ int main(int argc,char** argv){
     map.move(pos,-300,0);
     assert(pos[0]<900 && pos[2]>70);
     printf("corridor %.1f %.1f %.1f\n",pos[0],pos[1],pos[2]);
+
+    // Sloping lintel on x=0. The left opening has headroom, the lower
+    // end and the section within one radius of it must remain solid.
+    walk::Triangle tris[]={
+        {{-160,0,-160},{160,0,-160},{160,0,160}},
+        {{-160,0,-160},{160,0,160},{-160,0,160}},
+        {{0,180,-90},{0,0,90},{0,180,90}}
+    };
+    unsigned count=3;
+    f=tmpfile();
+    assert(f && fwrite(&count,4,1,f)==1 && fwrite(tris,sizeof tris,1,f)==1);
+    rewind(f);
+    assert(map.load(f));fclose(f);
+    float y=45;
+    assert(map.stand(0,-40,y) && map.clearColumn(0,-40,45));
+    assert(!map.stand(0,40,y) && !map.clearColumn(0,40,45));
+    assert(!map.stand(0,0,y) && !map.clearColumn(0,0,45));
+    assert(!map.clearColumn(0,-40,112));
+    assert(map.stand(13,40,y));
+    float under[]={-30,45,-40},blocked[]={-30,45,40};
+    map.move(under,60,0);map.move(blocked,60,0);
+    assert(under[0]>29 && blocked[0]<=-12);
 }

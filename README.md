@@ -1,6 +1,10 @@
 # NOLF 1 per PS Vita
 
-La build 00.14 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
+La build 00.15 avvia T01S01 della campagna GOTY a 960×544 con vitaGL. La campagna completa resta in sviluppo. Il catalogo segue i 25 capitoli di MISSIONS.TXT e contiene 61 scene. SELECT apre il selettore anche durante la partita.
+
+## Porte e collisioni nella 00.15
+
+Pattuglie e inseguimenti usano le decisioni di ObjectDLL per orientarsi davanti alle porte e attenderne l’apertura. Una pattuglia può ricalcolare il percorso dopo uno sblocco. Le travi inclinate bloccano il movimento soltanto dove intersecano il personaggio. [Verifiche e limiti](docs/mission-0015.txt)
 
 ## Ripresa della campagna nella 00.14
 
@@ -93,9 +97,9 @@ python3 port/import_source.py "/percorso/nolfsrc-f5bdcc130c4bbd71ef9f4ad184f5e69
 
 L'importatore verifica lo SHA-256 dello ZIP e preserva i sorgenti in upstream/nolf. La build genera i file adattati in build/generated. Le dipendenze esterne della build Windows non sono incluse nel download. Il convertitore verifica i sette REZ contro il manifest GOTY Europa e genera 61 coppie di file .bin e .col. Le texture sono lette direttamente dai due REZ principali tramite offset specifici di quella versione.
 
-Con i dati GOTY già convertiti e il VPK compilato, `python3 -B port/package_update.py` crea e verifica il pacchetto locale della 00.14.
+Con i dati GOTY già convertiti e il VPK compilato, `python3 -B port/package_update.py` crea e verifica il pacchetto locale della 00.15.
 
-Per aggiornare dalle versioni 00.08, 00.09, 00.10, 00.11, 00.12 o 00.13 installare il VPK della 00.14 e unire data/NOLF10001 dell’archivio di aggiornamento a ux0:data/NOLF10001, sostituendo i file omonimi. Sono necessari i nuovi file cast.bin e poses.bin insieme agli eventi, alla geometria, alle collisioni delle 57 scene EVTC e a SUNGLASSES.pcm. Da versioni precedenti o per una nuova installazione eseguire la conversione completa. Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
+Dalla 00.14 basta aggiornare il VPK. Per aggiornare dalle versioni 00.08, 00.09, 00.10, 00.11, 00.12 o 00.13 installare il VPK della 00.15 e unire data/NOLF10001 dell’archivio di aggiornamento a ux0:data/NOLF10001, sostituendo i file omonimi. Sono necessari i nuovi file cast.bin e poses.bin insieme agli eventi, alla geometria, alle collisioni delle 57 scene EVTC e a SUNGLASSES.pcm. Da versioni precedenti o per una nuova installazione eseguire la conversione completa. Installare localmente build/release/NOLF10001.vpk e copiare la cartella build/data/NOLF10001 in ux0:data/. Occorre libshacccg.suprx per la compilazione degli shader. Il VPK locale comprende una DTX e la geometria convertita di un modello dello ZIP. Senza i dati PC si vede solo il modello senza le texture originali e una texture del menu. Mantenere privati VPK, dati generati e archivi originali.
 
 ## Comandi
 

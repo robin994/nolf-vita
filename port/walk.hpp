@@ -39,6 +39,33 @@ class Collision {
         float u=x-a.x-t*dx,v=z-a.z-t*dz;
         return u*u+v*v;
     }
+    // A vertical BSP triangle projects to a line in XZ. Only the part
+    // inside the body's height interval can obstruct its footprint.
+    static bool wall(float x,float z,float bottom,float top,const Triangle& tri){
+        auto& [a,b,c]=tri;
+        if(std::min({a.y,b.y,c.y})>=top || std::max({a.y,b.y,c.y})<=bottom)return false;
+        if(x+12<=std::min({a.x,b.x,c.x}) || x-12>=std::max({a.x,b.x,c.x}) ||
+           z+12<=std::min({a.z,b.z,c.z}) || z-12>=std::max({a.z,b.z,c.z}))return false;
+        bool alongX=std::max(fabsf(b.x-a.x),fabsf(c.x-a.x))>
+                    std::max(fabsf(b.z-a.z),fabsf(c.z-a.z));
+        auto axis=[&](Point p){return alongX?p.x:p.z;};
+        Point lo{},hi{};
+        bool found=false;
+        auto add=[&](Point p){
+            if(!found || axis(p)<axis(lo))lo=p;
+            if(!found || axis(p)>axis(hi))hi=p;
+            found=true;
+        };
+        auto edge=[&](Point p,Point q){
+            if(p.y>=bottom && p.y<=top)add(p);
+            for(float h:{bottom,top})if((p.y<h && q.y>h) || (p.y>h && q.y<h)){
+                float t=(h-p.y)/(q.y-p.y);
+                add({p.x+t*(q.x-p.x),h,p.z+t*(q.z-p.z)});
+            }
+        };
+        edge(a,b);edge(b,c);edge(c,a);
+        return found && segment(x,z,lo,hi)<12*12;
+    }
 public:
     std::vector<Leaf> doors;
     std::vector<Box> liquids;
@@ -193,12 +220,7 @@ public:
             if (std::max({a.y,b.y,c.y})<feet-35 || std::min({a.y,b.y,c.y})>feet+88) return true;
             float dx=b.x-a.x,dz=b.z-a.z,ex=c.x-a.x,ez=c.z-a.z;
             float det=dx*ez-ex*dz;
-            if (fabsf(det)<.01f) {
-                if (std::min({a.y,b.y,c.y})<feet+86 && std::max({a.y,b.y,c.y})>feet+19 &&
-                    std::min({segment(x,z,a,b),segment(x,z,b,c),segment(x,z,c,a)})<12*12)
-                    return false;
-                return true;
-            }
+            if(fabsf(det)<.01f)return !wall(x,z,feet+19,feet+86,tri);
             float u=((x-a.x)*ez-(z-a.z)*ex)/det;
             float v=((z-a.z)*dx-(x-a.x)*dz)/det;
             if (u<-.00001f || v<-.00001f || u+v>1.00001f) return true;
@@ -278,10 +300,7 @@ public:
             if(std::max({a.y,b.y,c.y})<=y-44.9f || std::min({a.y,b.y,c.y})>=y+41)return true;
             float dx=b.x-a.x,dz=b.z-a.z,ex=c.x-a.x,ez=c.z-a.z;
             float det=dx*ez-ex*dz;
-            if(fabsf(det)<.01f){
-                if(std::min({segment(x,z,a,b),segment(x,z,b,c),segment(x,z,c,a)})<144)return false;
-                return true;
-            }
+            if(fabsf(det)<.01f)return !wall(x,z,y-44.9f,y+41,tri);
             float u=((x-a.x)*ez-(z-a.z)*ex)/det;
             float v=((z-a.z)*dx-(x-a.x)*dz)/det;
             if(u<-.00001f || v<-.00001f || u+v>1.00001f)return true;

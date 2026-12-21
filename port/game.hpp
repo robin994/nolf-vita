@@ -33,6 +33,7 @@ struct Actor {
     std::vector<navigation::Step> pursuit;
     Vision vision;
     Patrol patrol;
+    int doorState=0;
     bool hostile() const {return model==0 || model==3;}
 };
 enum class Gadget { None, Barrette, Coin, Powder };

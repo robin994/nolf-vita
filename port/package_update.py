@@ -8,7 +8,7 @@ root=Path(__file__).resolve().parents[1]
 out=root/'build/release'
 data=root/'build/data/NOLF10001'
 vpk=out/'NOLF10001.vpk'
-archive=out/'NOLF-Vita-00.14-update.zip'
+archive=out/'NOLF-Vita-00.15-update.zip'
 
 
 def contents():
@@ -17,7 +17,7 @@ def contents():
     with ZipFile(vpk) as pkg:
         if pkg.read('eboot.bin')!=(out/'eboot.bin').read_bytes() or pkg.testzip():
             raise ValueError('VPK does not match release')
-        if b'00.14\0' not in pkg.read('sce_sys/param.sfo'):raise ValueError('Wrong VPK version')
+        if b'00.15\0' not in pkg.read('sce_sys/param.sfo'):raise ValueError('Wrong VPK version')
     yield vpk,vpk.name
     files=['SUNGLASSES.pcm','cast.bin','poses.bin','P38.pcm','DRAGUNOV.pcm','S&W.pcm','DELISLE.pcm']
     with (data/'poses.bin').open('rb') as f:

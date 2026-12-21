@@ -1,0 +1,45 @@
+00.15 · Porte, percorsi e collisioni
+
+Il generatore estrae UpdateFaceDoor e UpdateWaitForDoors dalla classe
+CAIHumanStrategyFollowPath del PC e le transizioni di UpdateOpenDoors per
+le porte rotanti. Pattuglie e inseguimenti condividono l'adattatore locale.
+La precedente soglia di 100 unità interrompeva il percorso di guard11 in
+M02S03, anche se il grafo prevedeva di attivare la porta da quel punto.
+La chiamata rispetta AITriggerable e Locked. In assenza della chiave DOOR
+nelle animazioni provvisorie, l'apertura avviene al successivo aggiornamento.
+Restano da integrare la gestione PC delle porte inceppate e il tiro attraverso
+materiali penetrabili.
+
+Un percorso temporaneamente irraggiungibile mantiene la destinazione fino
+allo sblocco o alla rimozione della solidità di un modello. Vicino a uno
+spigolo la pattuglia può riagganciarsi al segmento di percorso successivo
+se il BSP consente il passaggio, conservando le azioni sulle porte e il nodo
+di destinazione. La correzione della collisione verticale limita l'ostacolo
+alla parte del triangolo compresa tra i limiti del corpo. La prova in
+tests/walk.cpp copre il lato basso e quello alto dello stesso architrave,
+la distanza dal bordo e il cambio di quota.
+
+Nel test isolato 141 pattuglie su 150 raggiungono ogni nodo iniziale.
+Le cinque recuperate sono enemy4 in M02S01, guard11 in M02S03, guard6 in
+M06S02, guard10 in M09S03 e guard4 in M13S01. Il caso stasi10 rimane tra
+i nove incompleti con la mappa nello stato iniziale. Il test aggiuntivo
+attiva GarageDoorSwitch in M02S02, osserva la ripartenza di stasi10 dopo
+lo sblocco e verifica entrambe le tappe su una copia dell'attore.
+
+Copertura della campagna
+Le dotazioni Default e Required di MISSIONS.TXT nella copia GOTY elencano
+15 armi e 9 gadget distinti. La conversione EVTC riconosce 4 delle 15 armi
+e 4 dei 9 gadget. BarrettePoison è una variante. La presenza di un tipo
+non implica che tutti i relativi effetti PC siano implementati. Mancano
+ad esempio Speargun, Zipcord, Lighter e Code Breaker. M01 conserva logica
+dedicata. Né i test su messaggi e collisioni né il caricamento delle scene
+provano il completamento della campagna con controlli normali.
+
+Verifiche della 00.15
+./test.sh ha restituito 0, inclusi i controlli ASan e UBSan. Il VPK ha
+ATTRIBUTE2=12 con PROFILE e NOLF_VERIFY disattivati. Sul profilo isolato di
+Vita3K il tour automatico di caricamento ha registrato 61 scene uniche con
+loaded=1, active=1 e gl=0. Nel log restano 1586 segnalazioni Unhandled
+EXC_BAD_ACCESS. Non è stata identificata la causa. Il tour è stato disattivato.
+Il file eboot.bin e i 3006 file dati installati corrispondono al pacchetto.
+Nessuna prova manuale o misurazione dei fotogrammi.

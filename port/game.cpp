@@ -1,4 +1,5 @@
 #include "game.hpp"
+#include "ai_doors.hpp"
 #include "checkpoint.hpp"
 #include "trigger.hpp"
 #include "replication.hpp"
@@ -381,6 +382,12 @@ void dispatch(const string& n,const string& m){
         }
     }
     world->message(n.c_str(),close?"triggerclose":m.c_str(),{cam[0],cam[1],cam[2]});
+    if(m=="unlock" || m=="solid 0" || m=="solid false"){
+        for(auto& d:world->doors)if(n==d.data.name){
+            for(auto& guard:s.actors)guard.patrol.retryRoute();
+            break;
+        }
+    }
     if(s.scene>4 && (m=="on" || m=="off" || m=="skip")){
         for(auto& o:objects)if(n==o.h.name){
             if(!strcmp(o.h.type,"CinematicTrigger"))cinemaMessage(o,m);
@@ -891,18 +898,10 @@ void think(Actor& a,float dt){
                 auto& cmd=a.pursuit.back();
                 if(cmd.type==navigation::Step::Move){
                     if(hypotf(cmd.point.x-a.pos.x,cmd.point.z-a.pos.z)>=6)break;
-                }else if(cmd.type==navigation::Step::Face){
-                    a.yaw=atan2f(cmd.point.x,cmd.point.z);
                 }else{
-                    bool waiting=false;
-                    for(int id:cmd.doors)if(id>=0 && unsigned(id)<world->doors.size()){
-                        auto& door=world->doors[id];
-                        if(!door.open && (door.data.locked || door.range(a.pos)>100)){a.search=0;return;}
-                        if(!door.open && door.aiTriggerable)
-                            world->request(door,true,a.pos);
-                        waiting|=!door.open || !door.notified;
-                    }
-                    if(waiting)return;
+                    auto result=door_path::follow(a,*world,cmd,dt);
+                    if(result==door_path::Result::Blocked){a.search=0;return;}
+                    if(result==door_path::Result::Waiting)return;
                 }
                 a.pursuit.pop_back();
             }

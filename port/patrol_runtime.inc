@@ -3,7 +3,7 @@ namespace mission {
 void Patrol::update(Actor& a,float dt){
     moving=false;
     const int m_cNodes=int(nodes.size());
-    if(m_cNodes<2)return;
+    if(m_cNodes<2 || waitingForRoute)return;
     using CAINode=Node;
     using LTBOOL=bool;
     constexpr bool LTTRUE=true,LTFALSE=false;
@@ -25,11 +25,19 @@ void Patrol::update(Actor& a,float dt){
         bool IsUnset(){return p.m_iDirNode<0;}
         bool IsSet(){return !IsUnset() && !IsDone() && !p.nodes.empty();}
         void FaceDir(float yaw){a.yaw=yaw;}
-        void ChangeState(const char*){p.nodes.clear();p.steps.clear();p.moving=false;}
+        void ChangeState(const char*){
+            if(!p.waitingForRoute)p.nodes.clear();
+            p.steps.clear();p.moving=false;
+        }
         bool Set(Node* node){
             p.arrived=p.interrupted=false;
             p.stalled=0;
-            if(!node || !navigation::route(a.pos,node->pos,p.steps))return false;
+            if(!node)return false;
+            if(!navigation::route(a.pos,node->pos,p.steps)){
+                // Keep the intended node when a script can reopen the graph.
+                p.waitingForRoute=true;
+                return false;
+            }
             std::reverse(p.steps.begin(),p.steps.end());
             return true;
         }
@@ -44,6 +52,30 @@ void Patrol::update(Actor& a,float dt){
                 world->move(body,end.x-from.x,end.z-from.z);
                 return hypotf(body[0]-end.x,body[2]-end.z)<.5f;
             };
+            // The navigation mesh may graze a BSP corner. Find an
+            // approach to the far side of the portal without skipping
+            // a door action or the final destination.
+            if(length<96 && p.steps.size()>1){
+                auto& cmd=p.steps[p.steps.size()-2];
+                if(cmd.type==navigation::Step::Move){
+                    float sx=cmd.point.x-to.x,sz=cmd.point.z-to.z;
+                    float dist=hypotf(sx,sz);
+                    for(float travel:{24.f,48.f,96.f}){
+                        if(dist<1)break;
+                        float t=std::min(travel/dist,1.f);
+                        Point q{to.x+t*sx,a.pos.y,to.z+t*sz};
+                        for(float offset:{0.f,16.f,-16.f,32.f,-32.f,64.f,-64.f}){
+                            Point side{a.pos.x-dz*offset,a.pos.y,a.pos.z+dx*offset};
+                            if(!trace(a.pos,side) || !world->stand(side.x,side.z,side.y) || !trace(side,q))continue;
+                            p.steps.pop_back();
+                            if(t<1)p.steps.push_back({navigation::Step::Move,q,{-1,-1}});
+                            if(offset)p.steps.push_back({navigation::Step::Move,side,{-1,-1}});
+                            return true;
+                        }
+                        if(t==1)break;
+                    }
+                }
+            }
             for(float offset:{8.f,16.f,24.f,32.f,48.f,64.f})for(float sign:{-1.f,1.f}){
                 Point side{a.pos.x-sign*dz*offset,a.pos.y,a.pos.z+sign*dx*offset};
                 if(!trace(a.pos,side) || !world->stand(side.x,side.z,side.y))continue;
@@ -51,7 +83,12 @@ void Patrol::update(Actor& a,float dt){
                 Point around{side.x+dx*reach,side.y,side.z+dz*reach};
                 if(!trace(side,around) || !world->stand(around.x,around.z,around.y))continue;
                 Point exit{a.pos.x+dx*reach,around.y,a.pos.z+dz*reach};
-                if(!trace(around,exit))continue;
+                if(!trace(around,exit)){
+                    // Follow a long wall while the centreline is obstructed.
+                    if(length<128 || offset>32)continue;
+                    Point ahead{around.x+dx*48,around.y,around.z+dz*48};
+                    if(!trace(around,ahead))continue;
+                }
                 p.steps.push_back({navigation::Step::Move,around,{-1,-1}});
                 p.steps.push_back({navigation::Step::Move,side,{-1,-1}});
                 return true;
@@ -83,18 +120,13 @@ void Patrol::update(Actor& a,float dt){
                         }
                         return;
                     }
-                }else if(cmd.type==navigation::Step::Face){
-                    FaceDir(atan2f(cmd.point.x,cmd.point.z));
                 }else{
-                    bool waiting=false;
-                    for(int id:cmd.doors)if(id>=0 && unsigned(id)<world->doors.size()){
-                        auto& door=world->doors[id];
-                        if(!door.open && (door.data.locked || door.range(a.pos)>100)){ChangeState("IDLE");return;}
-                        if(!door.open && door.aiTriggerable)
-                            world->request(door,true,a.pos);
-                        waiting|=!door.open || !door.notified;
+                    auto result=door_path::follow(a,*world,cmd,dt);
+                    if(result==door_path::Result::Blocked){
+                        p.waitingForRoute=true;
+                        ChangeState("IDLE");return;
                     }
-                    if(waiting){
+                    if(result==door_path::Result::Waiting){
                         if((p.stalled+=dt)>10)ChangeState("IDLE");
                         return;
                     }

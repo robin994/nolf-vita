@@ -88,6 +88,15 @@ read = read.replace('*ppObject = (LTObject*)pEntry->m_pRecord;\n\t}', '*ppObject
     method(mgr,'LTRESULT CClientMsgObjectHelper::WriteObjectID(')+
     method(messages,'LTRESULT CMessageObjectHelper::WriteObjectID(')+read)
 strategy = (game/'ObjectDLL/AIHumanStrategy.cpp').read_text()
+# Use ObjectDLL's face and wait decisions and the rotating-door state
+# transitions. Shooting through a stuck door requires material surface flags
+# and animation callbacks which are not available in the local server.
+def door_strategy(name):
+    return method(strategy,'LTBOOL CAIHumanStrategyFollowPath::Update'+name+'(')
+opening=door_strategy('OpenDoors')
+opening=opening[:opening.index('if ( bDoorsStuck || bDoorsLocked )')]+opening[opening.index('\n\t}\n\n\tif ( bDoorsOpening )'):]
+opening=opening[:opening.index('if ( m_fStuckOnDoorTimer > 0.0f )')]+'return LTTRUE;\n}\n'
+(out/'follow_doors.inc').write_text(door_strategy('FaceDoor')+door_strategy('WaitForDoors')+opening)
 (out/'shoot.inc').write_text(''.join(method(strategy,'void CAIHumanStrategyShoot'+name+'(')
     for name in ['::Reload','::HandleFired','::Update','::UpdateReloading','::UpdateNeedsReload',
                  '::Aim','::Fire','Burst::HandleFired','Burst::UpdateFiring',
