@@ -192,14 +192,20 @@ extern "C" void draw_frame(unsigned buttons,int lx,int ly,int rx,int ry) {
         free_world();
         auto entry=script::Entry::Fresh;
         if(resume && mission::s.failed)entry=script::Entry::Retry;
-        else if(resume && level>=4 && !strncmp(levels[level],levels[next],3))
+        else if(resume && !strncmp(levels[level],levels[next],3))
             entry=script::Entry::Continue;
         if(selected>=0)level=selected;
         else if(resume){if(!mission::s.failed)level=next;}
         else if(!toggle)level=(level+((press&SCE_CTRL_DOWN)?levelCount-1:1))%levelCount;
         tilt=0;
         world=load_world();
+#ifdef NOLF_VERIFY
         play::start(entry);
+#else
+        play::start(entry,play::restoring?&play::saves.latest.player:nullptr);
+        if(!tour && resume && selected<0 && entry!=script::Entry::Retry && play::active)
+            play::saves.write(play::saveDir,mission::entrance());
+#endif
         menu=false;
         press=0;dt=0;
     }
@@ -253,7 +259,7 @@ extern "C" void draw_frame(unsigned buttons,int lx,int ly,int rx,int ry) {
         if(state.scene==52 && !map.body.swimming && (buttons&SCE_CTRL_LEFT)){
             action.x*=.4f;action.z*=.4f;
         }
-        if(state.scene==52 && state.coin && (buttons&SCE_CTRL_LTRIGGER) && (press&SCE_CTRL_SQUARE)){
+        if(state.coin && !state.cameraActive && (buttons&SCE_CTRL_LTRIGGER) && (press&SCE_CTRL_SQUARE)){
             action.reload=0;
             if(!state.failed && !state.exit && !mission::inCinema())mission::throwCoin(pitch);
         }

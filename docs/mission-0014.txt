@@ -1,0 +1,52 @@
+00.14 · Passaggio tra scene, oggetti e reazioni delle guardie
+
+La logica locale segue la separazione di CPlayerObj::BuildKeepAlives fra
+stato persistente e transitorio. Conserva salute, armi, caricatori, riserve,
+gadget, uccisioni, conteggio documenti e le due liste ObjectivesList nella
+stessa missione. Le sequenze iniziali ripartono dopo il ripristino.
+Torcia, rinculo, ricarica, attori e posizione rimangono locali alla scena.
+Un nuovo capitolo parte con le dotazioni iniziali supportate. RESETINVENTORY
+svuota anche caricatori e riserve. T01S03 conserva la consegna dedicata
+dell'equipaggiamento. M01 usa il formato EVT3 e le sue fasi preesistenti.
+
+La versione normale salva dopo un avanzamento riuscito. In ux0:data/NOLF10001/
+alterna campaign-a.sav e campaign-b.sav, 232 byte ciascuno, versione NLF1,
+numero progressivo e CRC32. SELECT e Quadrato riprendono il più recente
+valido. Il selettore, il tour, la modalità esplorazione e i nuovi tentativi
+non scrivono da soli un salvataggio. Avanzare da una scena avviata dal
+selettore aggiorna il punto di ripresa. È un salvataggio di inizio scena,
+incompatibile con i salvataggi PC. Il mondo in corso non viene serializzato.
+
+EVTC estrae Default e Required da MISSIONS.TXT per i tipi implementati.
+Le quattro armi sono P38, Dragunov, revolver e DeLisle. Le riserve iniziali
+sono ancora stimate. Restano da implementare altre armi, accessori e gadget.
+Per le 20 serrature a forcina il danno usa MinUnlockHitPts e MaxUnlockHitPts.
+La prima serratura di T01S03 con intervallo nullo usa un punto. Le altre 27
+serrature richiedono strumenti diversi. Le guardie istanziate con la reazione
+Investigate and return possono esaminare la caduta di una moneta nelle
+vicinanze. Portata, traiettoria e durata sono approssimazioni locali.
+
+Prove host
+La suite controlla il passaggio M01S01 verso M01S02 e M02S02 verso M02S03,
+il nuovo tentativo, il riavvio a inventario standard e il recupero del file
+precedente in caso di corruzione o troncamento. In M05S02 il messaggio
+GADGET 0 lascia MetalDoor0 bloccata. Cinque GADGET 28 su Lock1 eseguono
+UnlockCommand e sbloccano la porta. È una prova di messaggi server.
+Il test di T01S03 comprende furtività, forcina, bersagli, moneta e polvere.
+Le prove isolate usano eventi e stati iniziali predisposti sul Mac.
+
+Verifica della build
+./test.sh ha restituito 0 con ASan e UBSan. 136 pattuglie su 150 hanno
+raggiunto tutte le tappe nella prova isolata. La build release usa
+ATTRIBUTE2=12, PROFILE=OFF e NOLF_VERIFY=OFF. Su Vita3K nel profilo isolato
+il tour ha registrato 61 scene uniche con loaded=1, active=1 e gl=0.
+Il tour cambia scena automaticamente senza pilotare il giocatore. Non ha
+creato file .sav. Al termine è stato fermato il processo di prova ed è
+stato disattivato tour.flag. L'eseguibile installato e i 3006 file dati
+corrispondono a quelli del pacchetto di aggiornamento locale.
+
+Il log contiene ancora 1593 messaggi Unhandled EXC_BAD_ACCESS. Una prova
+con disassociazione esplicita delle texture e caricamento a gruppi di 24
+non ha ridotto il conteggio. La modifica sperimentale è stata scartata.
+Restano da verificare ripresa dal menu, interazioni sul percorso reale,
+completamento di ogni scena, fedeltà grafica e comportamento su console.

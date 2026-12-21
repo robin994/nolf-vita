@@ -135,19 +135,25 @@ def logic(index,out):
         if "SeeEnemyDistance" not in fields:continue
         sight[fields['Name'].lower()]=(float(fields['SeeEnemyDistance']),fields['CanSeeEnemy'].lower()=='true')
     intel=intelligence.definitions(index)
-    cameras=set()
+    loadouts={}
     missions=rez.read(index['ATTRIBUTES/MISSIONS.TXT']).decode('latin1')
     for block in re.split(r'(?im)^\[Mission\d+\]',missions)[1:]:
         block=block.split('[')[0]
-        if re.search(r'(?im)^(Required|Default)Gadgets\s*=.*\bSunglasses\b',block):
-            cameras.update(l.upper() for l in re.findall(r'(?im)^Level\d+\s*=.*?([MT]\d\dS\d\d)',block))
+        def mask(field,names):
+            rows=re.findall(r'(?im)^(?:Required|Default)'+field+r'\s*=\s*"([^"]*)"',block)
+            items={item.strip().lower() for row in rows for item in row.split(',')}
+            return sum(1<<j for j,name in enumerate(names) if name in items)
+        arms=mask('Weapons',('p38','dragunov','revolver','delisle'))
+        tools=mask('Gadgets',('barrette','coin','decay powder','barrettepoison','sunglasses'))
+        for name in re.findall(r'(?im)^Level\d+\s*=.*?([MT]\d\dS\d\d)',block):
+            loadouts[name.upper()]=(arms,tools)
     captions=dialogue.subtitles()
     for scene,level,_,_ in chapters(index):
         generic=scene>=4
         data=rez.read(index['WORLDS/'+level+'.DAT'])
         with (out/(level+'.evt')).open('wb') as f:
             guns=weapons(index,generic)
-            f.write(b'EVTB'+guns[4:]+struct.pack('<B',level in cameras) if generic else guns)
+            f.write(b'EVTC'+guns[4:]+bytes(loadouts[level]) if generic else guns)
             placed=list(objects(data))
             if generic:
                 ai_doors=[o['Name'].lower().encode('latin1') for o in placed
@@ -233,15 +239,19 @@ def logic(index,out):
                 f.write(struct.pack('<i',limit))
                 if generic:
                     bits=int(bool(o.get('Locked')))|2*int(bool(o.get('PlayerTriggerable')))|4*int(bool(o.get('Hidden')))
+                    if tag.startswith('AI_BAD_') and o.get('IHEDisturbance')=='Investigate and return':
+                        bits|=128
                     if level=='T01S03' and tag.startswith('AI_BAD_'):
                         for bit,key in enumerate(('ISE','IHEFootstep','ISEFlashlight','IHEWeaponImpact'),3):
                             if o.get(key)=='Training failure':bits|=1<<bit
-                        if o.get('IHEDisturbance')=='Investigate and return':bits|=128
                         if 'senses 0' in o.get('Initial','').lower() or 'senses false' in o.get('Initial','').lower():bits|=256
                     if tag=='CinematicTrigger':
                         for flag,key in enumerate(('StartOn','CanSkip','OneTimeOnly','CreateCamera'),3):
                             if o.get(key):bits|=1<<flag
                     f.write(struct.pack('<3fI',*o.get('Dims',(0,0,0)),bits))
+                    if tag=='Lock':
+                        pickable=not o['Weldable'] and not o['Lightable']
+                        f.write(struct.pack('<Bff',pickable,o['MinUnlockHitPts'],o['MaxUnlockHitPts']))
                     if tag=='Switch':
                         keyframes.text(f,o.get('OffTriggerMessage',''))
                     if tag=='Intelligence':

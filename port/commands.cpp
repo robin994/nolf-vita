@@ -61,19 +61,20 @@ static int boundedSteps(const char* text){
 #include "counter.inc"
 static CCommandMgr mgr;
 static ObjectivesList active,completed;
-static ObjectivesList initialActive,initialCompleted;
-void reset(Entry entry){
+Goals goals(){
+    static_assert(MAX_OBJECTIVES==20);
+    Goals g;
+    memcpy(g.ids[0],active.dwObjectives,sizeof g.ids[0]);
+    memcpy(g.ids[1],completed.dwObjectives,sizeof g.ids[1]);
+    return g;
+}
+void reset(const Goals& saved){
     choices={};
     mgr.Clear();
-    if(entry==Entry::Fresh){
-        initialActive.Clear();
-        initialCompleted.Clear();
-    }else if(entry==Entry::Continue){
-        initialActive=active;
-        initialCompleted=completed;
-    }
-    active=initialActive;
-    completed=initialCompleted;
+    active.Clear();
+    completed.Clear();
+    for(unsigned id:saved.ids[0])if(id)active.Add(id);
+    for(unsigned id:saved.ids[1])if(id)completed.Add(id);
 }
 void run(const char* cmd){if (strlen(cmd)<7680) mgr.Process(cmd);}
 void update(float dt){server.delta=dt;mgr.Update();}

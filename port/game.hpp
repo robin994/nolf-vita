@@ -22,7 +22,7 @@ struct Actor {
     unsigned reactions=0;
     float investigate=0;
     Point home{};
-    bool senses=true;
+    bool senses=true,hearsCoin=false;
     Burst burst;
     float stimulation=0, visionCheck=0;
     bool seesPlayer=false;
@@ -68,9 +68,10 @@ struct Session {
     float movement=0;
     bool flashlight=false;
 };
+struct Checkpoint;
 extern Session s;
 bool attack(Actor&,Point,float,Point&);
-bool begin(FILE*,int,walk::Collision&,float*,script::Entry entry=script::Entry::Fresh);
+bool begin(FILE*,int,walk::Collision&,float*,script::Entry entry=script::Entry::Fresh,const Checkpoint* saved=nullptr);
 int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use);
 float distance(Point,Point);
 Point eye();

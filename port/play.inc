@@ -1,4 +1,5 @@
 #include "game.hpp"
+#include "checkpoint.hpp"
 #include "replication.hpp"
 #include "controls.hpp"
 #include "navigation.hpp"
@@ -7,6 +8,11 @@
 #include "campaign.hpp"
 namespace play {
 static campaign::Catalog catalog;
+#ifndef NOLF_VERIFY
+static mission::Saves saves;
+static constexpr auto saveDir="ux0:data/NOLF10001/";
+static bool restoring;
+#endif
 static_assert(levelCount==campaign::Catalog::size);
 static Mesh cast[17];
 static SharedTexture look[17][2];
@@ -158,7 +164,7 @@ static void init(){
         FILE* flag=fopen("ux0:data/NOLF10001/tour.flag","rb");
         if(!flag)flag=fopen("ux0:data/NOLF10001/walk.flag","rb");
         if(flag)fclose(flag);
-        else level=catalog.scenes[0].level;
+        else {level=catalog.scenes[0].level;saves.read(saveDir);}
     }
 #endif
     const char* guns[]={"P38","DRAGUNOV","S&W","DELISLE","SUNGLASSES"};
@@ -183,7 +189,7 @@ static void close(){
     if(atlas)glDeleteTextures(1,&atlas);
     for(auto& pair:look)for(auto& t:pair)if(t.m_pRenderData)api.UnbindTexture(&t);
 }
-static void start(script::Entry entry=script::Entry::Fresh){
+static void start(script::Entry entry=script::Entry::Fresh,const mission::Checkpoint* saved=nullptr){
     voiceRequest=0;voiceSerial=0;quiet=false;
     active=false;zoom=1;paused=scopeToggle=false;controls={};
     if(!available || explore || replay || (level>=4 && !catalog.ready) || !world || !hasCollision)return;
@@ -191,7 +197,7 @@ static void start(script::Entry entry=script::Entry::Fresh){
     snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.evt",levels[level]);
     FILE* f=fopen(path,"rb");
     if(!f)return;
-    active=mission::begin(f,level+1,map,camera,entry);
+    active=mission::begin(f,level+1,map,camera,entry,saved);
     fclose(f);
     if(active)walking=mission::s.grounded;
     snprintf(path,sizeof(path),"ux0:data/NOLF10001/%s.nav",levels[level]);
@@ -251,6 +257,7 @@ static void label(float x,float y,const char* text){
 static bool choosing;
 static int selected;
 static int choose(unsigned press){
+    restoring=false;
     if(!available || !catalog.ready)return -1;
     if(press&SCE_CTRL_SELECT){
         choosing=!choosing;
@@ -270,6 +277,11 @@ static int choose(unsigned press){
         }
         while(selected && !strcmp(catalog.scenes[selected-1].title,catalog.scenes[selected].title))--selected;
     }
+    if((press&SCE_CTRL_SQUARE) && saves.latest.serial){
+        choosing=explore=false;
+        restoring=true;
+        return saves.latest.player.scene-1;
+    }
     if(press&(SCE_CTRL_CROSS|SCE_CTRL_TRIANGLE)){
         choosing=false;
         explore=press&SCE_CTRL_TRIANGLE;
@@ -285,6 +297,12 @@ static void drawCatalog(){
     used=0;
     color(.02f,.03f,.05f,.94f);quad(88,56,784,432);
     color(1,.83f,.3f,1);label(128,85,"CAMPAIGN    /    SCENE SELECT");
+    if(saves.latest.serial){
+        char text[48];
+        snprintf(text,sizeof text,"Square  Resume %s",levels[saves.latest.player.scene-1]);
+        label(558,85,text);
+    }
+    if(saves.failed)label(128,111,"Checkpoint write failed");
     for(int i=-3;i<=3;i++){
         int index=selected+i;
         if(index<0 || index>=catalog.size)continue;

@@ -1,4 +1,6 @@
 #include "campaign.hpp"
+#include "checkpoint.hpp"
+#include <unistd.h>
 #include "action.hpp"
 #include "levels.inc"
 #include <cassert>
@@ -34,6 +36,83 @@ static void check_catalog_errors(const campaign::Catalog& valid){
     bad=valid;
     bad.scenes[0].goals[0]=6000;
     check(magic,valid.size,bad,bytes,false);
+}
+static void checkpoint_tests(const std::string& dir,walk::Collision& map){
+    using script::Entry;
+    auto& s=mission::s;
+    float camera[4];
+    auto enter=[&](unsigned level,Entry entry,const mission::Checkpoint* saved=nullptr){
+        std::string path=dir+levels[level];
+        FILE* f=fopen((path+".bin").c_str(),"rb");
+        assert(f && !fseek(f,4,0) && fread(camera,4,4,f)==4);
+        fclose(f);
+        f=fopen((path+".col").c_str(),"rb");
+        assert(f && map.load(f));
+        fclose(f);
+        f=fopen((path+".evt").c_str(),"rb");
+        assert(f);
+        bool ok=mission::begin(f,level+1,map,camera,entry,saved);
+        fclose(f);
+        return ok;
+    };
+    assert(enter(0,Entry::Fresh));
+    s.health=66;s.ammo[1]=1;
+    assert(enter(1,Entry::Continue) && s.health==66 && s.ammo[1]==1);
+    assert(enter(5,Entry::Fresh));
+    assert(s.health==100 && s.weapons==1 && !s.gun && !s.ammo[1]);
+    assert(s.sunglasses && s.lockpick && s.coin);
+    assert(std::any_of(s.actors.begin(),s.actors.end(),[](auto& a){return a.hearsCoin;}));
+    s.health=37;s.weapons=11;s.gun=3;s.ammo[3]=2;s.reserve[3]=7;
+    s.kills=4;s.intelCount=2;s.lockpick=s.coin=s.sunglasses=true;
+    s.flashlight=s.cameraActive=true;s.reload=1;s.collected=7;
+    script::objective("completed",5030);
+    script::objective("add",5999);
+    auto verify=[&]{
+        assert(s.scene==7 && s.health==37 && s.weapons==11 && s.gun==3);
+        assert(s.ammo[3]==2 && s.reserve[3]==7 && s.kills==4 && s.intelCount==2);
+        assert(s.lockpick && s.coin && s.sunglasses && !s.flashlight && !s.cameraActive);
+        assert(!s.reload && !s.collected && !s.failed && !s.exit);
+        assert(script::done(5030) && script::has(5999));
+    };
+    assert(enter(6,Entry::Continue));
+    verify();
+    s.health=0;s.failed=true;s.ammo[3]=0;s.coin=false;
+    script::objective("completed",5999);
+    assert(enter(6,Entry::Retry));
+    verify();
+    char tmp[]="build/tests/slot-XXXXXX";
+    assert(mkdtemp(tmp));
+    std::string folder=std::string(tmp)+"/";
+    mission::Saves saves;
+    assert(saves.write(folder,mission::entrance()));
+    auto other=mission::entrance();
+    other.health=21;
+    assert(saves.write(folder,other));
+    mission::Saves restored;
+    restored.read(folder);
+    assert(restored.latest.serial==2 && restored.latest.player.health==21);
+    auto second=saves.path(folder,2);
+    FILE* f=fopen(second.c_str(),"r+b");
+    assert(f && !fseek(f,12,0) && fputc(20,f)!=EOF && !fclose(f));
+    restored.read(folder);
+    assert(restored.latest.serial==1 && restored.latest.player.health==37);
+    f=fopen(second.c_str(),"wb");
+    assert(f && fputc(1,f)!=EOF && !fclose(f));
+    restored.read(folder);
+    assert(restored.latest.serial==1);
+    other.gun=4;
+    assert(!restored.write(folder,other) && restored.failed);
+    assert(enter(6,Entry::Fresh) && s.health==100 && !script::has(5999));
+    assert(!enter(5,Entry::Fresh,&restored.latest.player));
+    assert(enter(6,Entry::Fresh,&restored.latest.player));
+    verify();
+    script::receive("player","resetinventory");
+    mission::frame(.01f,0,false,false,false,false);
+    assert(!s.weapons && !s.sunglasses && !s.coin && !s.ammo[3] && !s.reserve[3]);
+    assert(enter(6,Entry::Retry));
+    verify();
+    assert(!remove(second.c_str()) && !remove(saves.path(folder,1).c_str()) && !rmdir(tmp));
+    fprintf(stderr,"M02S02 -> M02S03 inventory, retry and disk recovery passed\n");
 }
 int main(){
     mission::Vision vision;
@@ -79,6 +158,7 @@ int main(){
             script::objective("add",5264);
         }
         bool active=mission::begin(f,row.level+1,map,camera,training?script::Entry::Continue:script::Entry::Fresh);
+        assert(active && mission::entrance().valid());
         if(training){
             assert(script::done(5261) && script::has(5264));
             script::objective("completed",5264);
@@ -508,9 +588,25 @@ int main(){
             mission::frame(.01f,0,false,false,false,false);
             assert(s.exit);
         }
+        if(path.find("M05S02")!=std::string::npos){
+            // Server messages only. The level camera remains under script control.
+            auto door=std::find_if(map.doors.begin(),map.doors.end(),[](auto& d){return !strcmp(d.data.name,"metaldoor0");});
+            assert(door!=map.doors.end() && door->data.locked && s.lockpick);
+            for(int j=0;j<7;j++)script::receive("lock1","gadget 0");
+            dialogueFrame();
+            assert(door->data.locked);
+            int picks=0;
+            while(picks<6 && door->data.locked){
+                script::receive("lock1","gadget 28");dialogueFrame();++picks;
+            }
+            fprintf(stderr,"M05S02 Lock1 picks %d\n",picks);
+            assert(picks>=3);
+            assert(!door->data.locked);
+        }
     }
     fprintf(stderr,"Initial patrols reaching every node %d/%d\n",traversed,patrols);
     assert(berlinVerified && patrols>=150 && traversed>=136);
     assert(volumes==52);
+    checkpoint_tests(dir,map);
     return errors!=0;
 }

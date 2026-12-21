@@ -15,7 +15,9 @@ struct EventCounter {
     void Decrement();
 };
 enum class Entry { Fresh, Continue, Retry };
-void reset(Entry entry=Entry::Fresh);
+struct Goals {unsigned ids[2][20]{};};
+Goals goals();
+void reset(const Goals& saved={});
 void run(const char*);
 void update(float);
 void receive(const char*,const char*);

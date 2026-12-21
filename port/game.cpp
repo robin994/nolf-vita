@@ -1,4 +1,5 @@
 #include "game.hpp"
+#include "checkpoint.hpp"
 #include "trigger.hpp"
 #include "replication.hpp"
 #include "navigation.hpp"
@@ -69,6 +70,8 @@ struct Object {
     float remaining=0;
     bool speaking=false;
     unsigned hits=0;
+    bool pickable=false;
+    float pickMin=1,pickMax=1,picked=0;
     TriggerCounter trigger;
     Point dims{};
     unsigned flags=0;
@@ -82,6 +85,7 @@ float *cam;
 walk::Collision *world;
 string target;
 Gun guns[4];
+Random lockRandom;
 string lower(string v){
     for(char& c:v)c=char(tolower((unsigned char)c));
     return v;
@@ -313,7 +317,28 @@ Object* cameraTarget(float pitch){
     }
     return candidate;
 }
+void acquire(int id){
+    if(!(s.weapons&(1u<<id))){
+        s.ammo[id]=s.capacity[id];
+        s.reserve[id]=4*s.capacity[id];
+        s.weapons|=1u<<id;
+    }
+}
+// Lock::HandleGadgetMsg uses the lock's random damage interval.
+// The GOTY training gate has a zero interval and a one-point latch.
+void pickLock(Object& lock){
+    if(!lock.pickable || lock.removed || (lock.flags&5))return;
+    lock.picked+=lockRandom.range(lock.pickMin,lock.pickMax);
+    if(lock.picked<lock.h.required)return;
+    lock.removed=true;
+    for(auto& cmd:lock.cmds)script::run(cmd.c_str());
+    if(s.scene==52)s.hiddenProps|=propBit(lock.h.name);
+}
 void dispatch(const string& n,const string& m){
+    // GOTY WEAPONS.TXT Ammo28 is BarretteLockpick.
+    if(m=="gadget 28" && s.lockpick){
+        for(auto& o:objects)if(o.pickable && n==o.h.name)pickLock(o);
+    }
     for(auto& o:objects)if(o.track>=0 && n==o.h.name){
         size_t start=0;
         while(start<m.size()){
@@ -331,11 +356,6 @@ void dispatch(const string& n,const string& m){
         if(m=="hidden false")s.hiddenProps&=~propBit(n);
         if(n=="decayai" && m=="destroy"){
             if(auto a=actor(n)){a->hp=0;s.corpse=true;}
-        }
-        if(n=="player" && m=="resetinventory"){
-            s.weapons=0;s.reload=s.cooldown=s.recoil=0;
-            s.lockpick=s.poison=s.coin=s.powder=false;
-            s.equip(Gadget::None);
         }
     }
     if(m=="activate" || starts(m,"hidden ") || m=="remove" || starts(m,"gadget ")){
@@ -373,11 +393,17 @@ void dispatch(const string& n,const string& m){
     }
     if(s.scene==52 && n=="armor0" && m=="destroy")s.collected|=1u<<14;
     if(n=="player"){
+        if(m=="resetinventory"){
+            s.weapons=0;s.reload=s.cooldown=s.recoil=0;
+            for(int i=0;i<4;i++)s.ammo[i]=s.reserve[i]=0;
+            s.lockpick=s.poison=s.coin=s.powder=s.sunglasses=s.cameraActive=false;
+            s.equip(Gadget::None);
+        }
         if(s.scene>4 && (starts(m,"acquireweapon ") || starts(m,"changeweapon "))){
             auto name=m.substr(m.find(' ')+1);
             int id=name=="p38"?0:name=="dragunov"?1:name=="revolver"?2:name=="delisle"?3:-1;
             if(id>=0 && s.capacity[id]){
-                if(starts(m,"acquireweapon "))s.weapons|=1u<<id;
+                if(starts(m,"acquireweapon "))acquire(id);
                 if(s.weapons&(1u<<id)){s.gun=id;s.reload=0;s.equip(Gadget::None);}
             }
         }
@@ -499,8 +525,8 @@ void interact(bool use){
             if(!strcmp(o.h.type,"WeaponItem") && !o.cmds.empty() &&
                hypotf(p.x-cam[0],p.z-cam[2])<40 && fabsf(p.y-cam[1])<62 && world->visible(eye(),p)){
                 const auto& item=o.cmds[0];
-                int id=starts(item,"revolver")?2:starts(item,"delisle")?3:-1;
-                if(id>=0){s.weapons|=1u<<id;s.gun=id;s.reload=0;s.equip(Gadget::None);}
+                int id=starts(item,"p38,") || item=="p38"?0:starts(item,"dragunov")?1:starts(item,"revolver")?2:starts(item,"delisle")?3:-1;
+                if(id>=0){acquire(id);s.gun=id;s.reload=0;s.equip(Gadget::None);}
                 else if(item=="barrette,barrettelockpick")s.lockpick=true;
                 else if(item=="barrette,barrettepoison")s.poison=true;
                 else if(item=="sunglasses,camera" || item=="sunglasses")s.sunglasses=true;
@@ -533,10 +559,14 @@ void interact(bool use){
                     if(d<best && forward>d*.55f && world->visible(eye(),face)){closest=&o;best=d;}
                 }
             }
-            if(!strcmp(o.h.type,"Switch") || (s.scene==52 && !strcmp(o.h.type,"Lock"))){
+            if(!strcmp(o.h.type,"Switch") || o.pickable){
                 // Lock origins are inside the gate AABB. Aim for the
                 // exposed keyhole on its approach side, keeping walls solid.
-                if(!strcmp(o.h.type,"Lock"))p.z+=4;
+                if(o.pickable){
+                    float dx=cam[0]-p.x,dz=cam[2]-p.z;
+                    float scale=4.f/std::max(4.f,hypotf(dx,dz));
+                    p.x+=dx*scale;p.z+=dz*scale;
+                }
                 float d=distance(eye(),p);
                 if(d<best && world->visible(eye(),p)){best=d;closest=&o;}
             }
@@ -566,14 +596,10 @@ void interact(bool use){
                 if(use)talk(*closest);
             }else if(!strcmp(closest->h.type,"Lock")){
                 s.hint=s.lockpick?"X  Pick lock":"Lockpick required";
-                if(use && s.lockpick && s.pickCooldown<=0){
+                if(use && !(closest->flags&1) && s.lockpick && s.pickCooldown<=0){
                     s.pickCooldown=.8f;
                     s.equip(Gadget::Barrette,1);
-                    fireObject(*closest);
-                    if(closest->hits>=closest->h.required){
-                        closest->removed=true;
-                        s.hiddenProps|=propBit(closest->h.name);
-                    }
+                    pickLock(*closest);
                 }
             }else{
                 if(s.scene==52 && !(closest->flags&1) && starts(closest->h.name,"charge"))s.hint="X  Disarm";
@@ -794,16 +820,23 @@ void tossCoin(float pitch){
         if(!world->visible(landing,q))break;
         landing=q;
     }
-    for(auto& a:s.actors)if(a.hp && a.senses && (a.reactions&Investigate) && distance(a.pos,landing)<256){
+    for(auto& a:s.actors)if(a.hp && a.senses && ((a.reactions&Investigate) ||
+        (a.hearsCoin && !a.seesPlayer && a.search<=0 && a.path.empty())) && distance(a.pos,landing)<256){
         float y=a.pos.y;
         if(world->stand(landing.x,landing.z,y) && world->visible(a.pos,{landing.x,y,landing.z})){
+            if(a.hearsCoin){
+                if(!a.investigate)a.home=a.pos;
+                a.patrol.interrupt();
+            }
             a.goal={landing.x,y,landing.z};a.investigate=4;
         }
     }
 }
 void think(Actor& a,float dt){
     a.patrol.moving=false;
-    if(a.investigate>0 && (a.investigate-=dt)<=0)a.goal=a.home;
+    if(a.investigate>0 && (a.investigate-=dt)<=0){
+        a.investigate=0;a.goal=a.home;
+    }
     Follow path{a,dt};
     if(a.assassin){
         Shot shot{a,nullptr,dt};
@@ -811,7 +844,7 @@ void think(Actor& a,float dt){
         state.Update();
         return;
     }
-    if(path.IsSet()){path.Update();return;}
+    if(path.IsSet() && !(a.hearsCoin && a.investigate>0)){path.Update();return;}
     if(a.reactions){
         if(!a.senses)return;
         auto p=eye();auto head=a.pos;head.y+=25;
@@ -843,6 +876,7 @@ void think(Actor& a,float dt){
     a.burst.animation=std::max(0.f,a.burst.animation-dt);
     if(!a.seesPlayer){
         sense.DecreaseStimulation(dt,1);
+        if(a.hearsCoin && a.investigate>0){path.Update();return;}
         if(a.search<=0){a.patrol.update(a,dt);return;}
         if(a.search>0){
             a.search-=dt;
@@ -886,6 +920,7 @@ void think(Actor& a,float dt){
     }
     sense.IncreaseStimulation(dt,1);
     if(!sense.IsAlert()){a.patrol.update(a,dt);return;}
+    if(a.hearsCoin && a.investigate>0){a.investigate=0;a.goal=a.pos;}
     a.patrol.interrupt();
     if(sample || a.search<=0){a.lastSeen=p;a.search=3;a.searchPlanned=false;}
     a.yaw=atan2f(a.lastSeen.x-a.pos.x,a.lastSeen.z-a.pos.z);
@@ -933,21 +968,45 @@ float distance(Point a,Point b){
     float x=a.x-b.x,y=a.y-b.y,z=a.z-b.z;
     return sqrtf(x*x+y*y+z*z);
 }
-bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry entry){
-    cam=camera;world=&map;tracks.clear();objects.clear();counters.clear();queue.clear();script::reset(entry);resetShots();
+static Checkpoint initial;
+const Checkpoint& entrance(){return initial;}
+static Checkpoint capture(){
+    Checkpoint c;
+    c.scene=s.scene;c.health=s.health;c.gun=s.gun;c.weapons=s.weapons;
+    c.items=s.lockpick|(s.coin<<1)|(s.powder<<2)|(s.poison<<3)|(s.sunglasses<<4);
+    c.kills=s.kills;c.intel=s.intelCount;
+    for(int i=0;i<4;i++){c.ammo[i]=s.ammo[i];c.reserve[i]=s.reserve[i];}
+    c.goals=script::goals();
+    return c;
+}
+bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry entry,const Checkpoint* saved){
+    Checkpoint incoming;
+    if(saved)incoming=*saved;
+    else if(entry==script::Entry::Retry)incoming=initial;
+    else if(entry==script::Entry::Continue){incoming=capture();incoming.scene=scene;}
+    bool restore=saved || entry!=script::Entry::Fresh;
+    if(restore && (!incoming.valid() || incoming.scene!=unsigned(scene)))return false;
+    cam=camera;world=&map;tracks.clear();objects.clear();counters.clear();queue.clear();script::reset(incoming.goals);resetShots();
     client::reset();
-    s={};
+    s={};lockRandom={};
     if(scene==52){
         s.weapons=0;
         s.hiddenProps=propBit("petri1")|propBit("walther1")|propBit("delisle1");
     }
     s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && magic[3]!='A' && magic[3]!='B'))return false;
+    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && magic[3]!='A' && magic[3]!='B' && magic[3]!='C'))return false;
     unsigned gunCount=magic[3]>='6'?4:2;
     if(fread(guns,sizeof(Gun),gunCount,f)!=gunCount)return false;
     unsigned intelSlots=0;
-    if(magic[3]>='8'){
+    if(magic[3]=='C'){
+        unsigned char arms,tools;
+        if(!fread(&arms,1,1,f) || arms>15 || !fread(&tools,1,1,f) || tools>31)return false;
+        s.weapons=arms;s.gun=0;
+        while(arms && !(arms&(1u<<s.gun)))++s.gun;
+        s.lockpick=tools&1;s.coin=tools&2;s.powder=tools&4;
+        s.poison=tools&8;s.sunglasses=tools&16;
+    }else if(magic[3]>='8'){
         unsigned char camera;
         if(!fread(&camera,1,1,f) || camera>1)return false;
         s.sunglasses=camera;
@@ -971,7 +1030,26 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
            !(g.recoil>=0 && g.recoil<90))return false;
         s.ammo[i]=s.capacity[i]=g.clip;
         s.reserve[i]=g.clip*4;
+        if(!(s.weapons&(1u<<i)))s.ammo[i]=s.reserve[i]=0;
     }
+    if(restore){
+        if(incoming.gun>=gunCount || incoming.weapons>=(1u<<gunCount))return false;
+        s.health=incoming.health;s.kills=incoming.kills;s.intelCount=incoming.intel;
+        s.gun=incoming.gun;s.weapons=incoming.weapons;
+        s.lockpick=incoming.items&1;s.coin=incoming.items&2;s.powder=incoming.items&4;
+        s.poison=incoming.items&8;s.sunglasses=incoming.items&16;
+        for(int i=0;i<4;i++){
+            if(incoming.ammo[i]>unsigned(s.capacity[i]) || incoming.reserve[i]>4u*s.capacity[i])return false;
+            s.ammo[i]=incoming.ammo[i];s.reserve[i]=incoming.reserve[i];
+        }
+        if(scene==52 && !saved && entry==script::Entry::Continue){
+            s.weapons=0;
+            for(int i=0;i<4;i++)s.ammo[i]=s.reserve[i]=0;
+            s.lockpick=s.coin=s.powder=s.poison=false;
+        }
+    }
+    // Snapshot before GameStartPoint runs, so retries replay its commands once.
+    initial=capture();
     s.grounded=map.spawn(cam);
     Header h;
     while(size_t bytes=fread(&h,1,sizeof(h),f)){
@@ -984,15 +1062,30 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
         Object o{h,{}};
         if(magic[3]>='3' && !fread(&o.trigger.m_nNumActivations,4,1,f))return false;
         if(magic[3]>='4'){
-            if(!fread(&o.dims,12,1,f) || !fread(&o.flags,4,1,f) || o.flags>(scene==52 && magic[3]>='6' && starts(h.type,"AI_BAD_")?511u:!strcmp(h.type,"CinematicTrigger")?127u:7u))return false;
+            unsigned allowed=!strcmp(h.type,"CinematicTrigger")?127u:7u;
+            if(starts(h.type,"AI_BAD_")){
+                if(scene==52 && magic[3]>='6')allowed=511;
+                else if(magic[3]=='C')allowed|=Investigate;
+            }
+            if(!fread(&o.dims,12,1,f) || !fread(&o.flags,4,1,f) || (o.flags&~allowed))return false;
             for(float d:{o.dims.x,o.dims.y,o.dims.z})if(!(d>=0 && d<100000))return false;
         }
-        if(magic[3]=='B' && !strcmp(h.type,"KeyFramer")){
+        if(!strcmp(h.type,"Lock")){
+            o.pickable=scene==52;
+            if(magic[3]=='C'){
+                unsigned char pick;
+                if(!fread(&pick,1,1,f) || pick>1 || !fread(&o.pickMin,4,1,f) ||
+                   !fread(&o.pickMax,4,1,f) || !(o.pickMin>=0 && o.pickMin<=o.pickMax && o.pickMax<=10000))return false;
+                o.pickable=pick;
+                if(!o.pickMax)o.pickMin=o.pickMax=1;
+            }
+        }
+        if(magic[3]>='B' && !strcmp(h.type,"KeyFramer")){
             if(tracks.size()>=256)return false;
             o.track=int(tracks.size());
             if(!tracks.emplace_back().load(f,map))return false;
         }
-        if(magic[3]=='B' && !strcmp(h.type,"Switch") && !readText(f,o.offCommand))return false;
+        if(magic[3]>='B' && !strcmp(h.type,"Switch") && !readText(f,o.offCommand))return false;
         if(!strcmp(h.type,"Intelligence")){
             if(magic[3]>='8'){
                 unsigned char meta[4];float scale[3];
@@ -1104,7 +1197,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
                 add(o.h.name,o.h.pos,3);
                 auto& guard=s.actors.back();
                 guard.yaw=o.h.yaw;
-                guard.vision=o.vision;
+                guard.vision=o.vision;guard.hearsCoin=o.flags&Investigate;
                 guard.senses=o.vision.active;
                 if(!o.patrol.empty())patrolCommand(guard,o.patrol);
             }else if(!o.patrol.empty() && !(o.flags&4) && starts(type,"AI_")){
