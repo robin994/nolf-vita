@@ -1,6 +1,6 @@
 00.11 · Documenti, fotografie e posizionamento
 
-Il convertitore GOTY trova 323 oggetti Intelligence in 47 scene EVT8.
+Il convertitore GOTY trova 323 oggetti Intelligence in 47 scene EVT9.
 25 richiedono una foto. Gli oggetti invisibili possono avere dimensioni
 di interazione senza un modello visibile. Il client e il server usano
 lo stesso indice di scena e la stessa posizione iniziale per i documenti.
@@ -26,3 +26,13 @@ L’eseguibile e 3006 file dati corrispondono al pacchetto privato.
 M01 conserva la gestione dedicata EVT3. Le superfici mobili usano volumi
 iniziali semplificati. IA, ObjectDLL e runtime LithTech sono parziali.
 Mancano verifiche continue della campagna e della fedeltà visiva al PC.
+
+Vista delle guardie
+Gli attori ostili generici leggono l’orientamento iniziale e le proprietà
+CanSeeEnemy e SeeEnemyDistance dal DAT con valori di base da AIBUTES.TXT.
+Il convertitore riporta lo stato iniziale di senses. Il comando senses
+invalida la visibilità e l’inseguimento precedenti. Il filtro di distanza
+e campo visivo è estratto da CAI::IsObjectPositionVisible e AIUtils.cpp.
+Il test di occlusione usa ancora un solo raggio verso gli occhi di Cate.
+La griglia di campionamento, la trasparenza selettiva e FOVBIAS mancano.
+I controlli di addestramento e M01 mantengono le proprie regole.

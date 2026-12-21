@@ -36,6 +36,18 @@ static void check_catalog_errors(const campaign::Catalog& valid){
     check(magic,valid.size,bad,bytes,false);
 }
 int main(){
+    mission::Vision vision;
+    walk::Point origin{};
+    assert(vision.covers(origin,{0,0,500},0,false));
+    assert(!vision.covers(origin,{0,0,-10},0,true));
+    assert(!vision.covers(origin,{500,0,10},0,false));
+    assert(vision.covers(origin,{200,0,10},0,false));
+    assert(vision.covers(origin,{500,0,10},0,true));
+    assert(!vision.covers(origin,{0,0,1500},0,false));
+    assert(!vision.covers(origin,{0,400,400},0,false));
+    assert(vision.covers(origin,{1600,0,0},1.57f,true));
+    vision.enabled=0;
+    assert(!vision.covers(origin,{0,0,200},0,true));
     campaign::Catalog catalog;
     std::string dir="build/data/NOLF10001/";
     FILE* f=fopen((dir+"campaign.bin").c_str(),"rb");
@@ -325,6 +337,13 @@ int main(){
             assert(s.choices.empty());
         };
         if(path.find("M02S02")!=std::string::npos){
+            bool foundStasi=false;
+            for(auto& actor:s.actors)if(actor.name=="stasi1"){
+                foundStasi=true;
+                assert(actor.vision.distance==768 && actor.vision.nearDistance==256);
+                assert(fabsf(actor.yaw-4.88692f)<.001f);
+            }
+            assert(foundStasi);
             assert(s.sunglasses);
             assert(mission::cameraRange(99,0) && !mission::cameraRange(100,0));
             assert(mission::cameraRange(699,1) && !mission::cameraRange(700,1));

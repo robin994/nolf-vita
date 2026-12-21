@@ -127,6 +127,13 @@ def write_target(f,track,placed):
 def logic(index,out):
     from campaign import chapters
     import dialogue,intelligence,placement,re
+    attributes=rez.read(index['ATTRIBUTES/AIBUTES.TXT']).decode('latin1')
+    near=float(re.search(r'(?m)^NoFOVDistance\s*=\s*([\d.]+)',attributes)[1])
+    sight={}
+    for section in re.split(r'(?m)^\[AttributeTemplate\d+\]',attributes)[1:]:
+        fields=dict(re.findall(r'(?im)^(Name|SeeEnemyDistance|CanSeeEnemy)\s*=\s*"?([\w.]+)',section.split('[')[0]))
+        if "SeeEnemyDistance" not in fields:continue
+        sight[fields['Name'].lower()]=(float(fields['SeeEnemyDistance']),fields['CanSeeEnemy'].lower()=='true')
     intel=intelligence.definitions(index)
     cameras=set()
     missions=rez.read(index['ATTRIBUTES/MISSIONS.TXT']).decode('latin1')
@@ -140,7 +147,7 @@ def logic(index,out):
         data=rez.read(index['WORLDS/'+level+'.DAT'])
         with (out/(level+'.evt')).open('wb') as f:
             guns=weapons(index,generic)
-            f.write(b'EVT8'+guns[4:]+struct.pack('<B',level in cameras) if generic else guns)
+            f.write(b'EVT9'+guns[4:]+struct.pack('<B',level in cameras) if generic else guns)
             placed=list(objects(data))
             slots=intelligence.slots(level,placed) if generic else {}
             floor=placement.Floor(index,out/(level+'.col')) if slots else None
@@ -226,6 +233,12 @@ def logic(index,out):
                         f.write(struct.pack('<4B3f',slots[id(o)],o['PhotoOnly'],o['StartHidden'],
                                             o['Visible'],*o['Scale']))
                     if tag.startswith('AI_'):
+                        distance,enabled=sight.get(tag.lower(),(1500,True))
+                        distance=float(o.get('SeeEnemyDistance') or distance)
+                        if o.get('CanSeeEnemy','')!='':enabled=o['CanSeeEnemy'].lower() not in ('0','false')
+                        switches=re.findall(r'(?i)\bsenses\s+(true|false|1|0)\b',o.get('Initial',''))
+                        active=not switches or switches[-1].lower() in ('true','1')
+                        f.write(struct.pack('<ffBB',distance,near,enabled,active))
                         f.write(struct.pack('<B',bool(o.get('PreserveActiveCmds'))))
                         for key in ('ActivateOn','ActivateOff'):
                             command=o.get(key,'').encode('latin1')

@@ -5,6 +5,11 @@
 #include "combat.hpp"
 namespace mission {
 using walk::Point;
+struct Vision {
+    float distance=1500,nearDistance=256;
+    unsigned char enabled=1,active=1;
+    bool covers(Point eye,Point target,float yaw,bool alert) const;
+};
 struct Actor {
     std::string name;
     Point pos,goal;
@@ -25,6 +30,7 @@ struct Actor {
     unsigned aimSeed=1;
     bool searchPlanned=false;
     std::vector<navigation::Step> pursuit;
+    Vision vision;
     bool hostile() const {return model==0 || model==3;}
 };
 enum class Gadget { None, Barrette, Coin, Powder };

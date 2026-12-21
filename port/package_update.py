@@ -26,7 +26,7 @@ def contents():
         if not level.startswith('M01'):files.extend([level+'.lit',level+'.col'])
         name=level+'.evt'
         with (data/name).open('rb') as f:
-            if f.read(4)!=(b'EVT3' if level.startswith('M01') else b'EVT8'):
+            if f.read(4)!=(b'EVT3' if level.startswith('M01') else b'EVT9'):
                 raise ValueError(name)
         files.append(name)
     voices=sorted(p for p in (data/'voice').glob('*.pcm') if p.stem.isdecimal())

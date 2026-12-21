@@ -58,6 +58,7 @@ struct Object {
     string done;
     string activation[2];
     bool activated=false;
+    Vision vision;
     unsigned char preserve=0;
     unsigned cursor=0;
     int selected=-1;
@@ -373,7 +374,8 @@ void dispatch(const string& n,const string& m){
         if(dest!=string::npos)route(*a,m.substr(dest+5));
         if(starts(m,"goto pts="))route(*a,m.substr(9));
         if(starts(m,"target "))a->target=m.substr(7);
-        if(starts(m,"senses ")){a->senses=m!="senses 0" && m!="senses false";a->stimulation=0;}
+        if(starts(m,"senses ")){a->senses=m!="senses 0" && m!="senses false";a->stimulation=0;
+            a->visionCheck=a->search=0;a->seesPlayer=false;a->pursuit.clear();}
         if(m=="remove")a->hp=0;
     }
 }
@@ -762,12 +764,14 @@ void think(Actor& a,float dt){
         }else sense.DecreaseStimulation(dt,1);
         return;
     }
-    if(!a.hostile())return;
+    if(!a.hostile() || !a.senses)return;
     Point p=eye();
     Point muzzle=a.pos;muzzle.y+=23;
     bool sample=(a.visionCheck-=dt)<=0;
     if(sample){
-        a.seesPlayer=distance(muzzle,p)<980 && world->visible(muzzle,p);
+        bool inView=s.scene<=4 ? distance(muzzle,p)<980 :
+            a.vision.covers(muzzle,p,a.yaw,CAISense(a.stimulation).IsAlert());
+        a.seesPlayer=inView && world->visible(muzzle,p);
         a.visionCheck=.15f;
     }
     CAISense sense(a.stimulation);
@@ -834,6 +838,23 @@ void receive(const char* n,const char* m){if(queue.size()<512)queue.emplace_back
 }
 namespace mission {
 Session s;
+bool Vision::covers(Point eye,Point target,float yaw,bool alert) const {
+    if(!enabled)return false;
+    using LTFLOAT=float;
+    struct LTVector {
+        float x,y,z;
+        float Dot(LTVector b) const {return x*b.x+y*b.y+z*b.z;}
+        void Norm(){float length=sqrtf(Dot(*this));x/=length;y/=length;z/=length;}
+    };
+    LTVector vDir{target.x-eye.x,target.y-eye.y,target.z-eye.z},m_vUp{0,1,0};
+    float fDistanceSqr=vDir.Dot(vDir),fVisibleDistanceSqr=distance*distance;
+    if(fDistanceSqr<1e-8f)return true;
+    auto GetEyeForward=[yaw](){return LTVector{sinf(yaw),0,cosf(yaw)};};
+    constexpr bool bFOV=true;
+    constexpr float m_fFOVBias=0;
+#include "vision.inc"
+    return true;
+}
 bool cameraRange(float fDist,unsigned m_nZoomView){
 #include "camera.inc"
 }
@@ -856,11 +877,11 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
     }
     s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || magic[3]>'8')return false;
+    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || magic[3]>'9')return false;
     unsigned gunCount=magic[3]>='6'?4:2;
     if(fread(guns,sizeof(Gun),gunCount,f)!=gunCount)return false;
     unsigned intelSlots=0;
-    if(magic[3]=='8'){
+    if(magic[3]>='8'){
         unsigned char camera;
         if(!fread(&camera,1,1,f) || camera>1)return false;
         s.sunglasses=camera;
@@ -889,7 +910,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
             for(float d:{o.dims.x,o.dims.y,o.dims.z})if(!(d>=0 && d<100000))return false;
         }
         if(!strcmp(h.type,"Intelligence")){
-            if(magic[3]=='8'){
+            if(magic[3]>='8'){
                 unsigned char meta[4];float scale[3];
                 if(!h.count || !fread(meta,4,1,f) || !fread(scale,12,1,f) ||
                    meta[0]>=(scene==52?14:32) || meta[1]>1 || meta[2]>1 || meta[3]>1)return false;
@@ -914,6 +935,13 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
             continue;
         }
         if(magic[3]>='6' && starts(h.type,"AI_")){
+            if(magic[3]=='9'){
+                auto& v=o.vision;
+                if(!fread(&v.distance,4,1,f) || !fread(&v.nearDistance,4,1,f) ||
+                   !fread(&v.enabled,1,1,f) || !fread(&v.active,1,1,f) ||
+                   !(v.distance>=0 && v.distance<100000 && v.nearDistance>=0 && v.nearDistance<100000) ||
+                   v.enabled>1 || v.active>1)return false;
+            }
             if(!fread(&o.preserve,1,1,f) || o.preserve>1 || !readText(f,o.activation[0]) ||
                !readText(f,o.activation[1]))return false;
         }
@@ -986,7 +1014,14 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
             if(type=="CinematicTrigger" && (o.flags&StartOn))cinemaMessage(o,"on");
             if(!(o.flags&4) && starts(type,"AI_BAD_") &&
                (type.find("Guard")!=string::npos || type.find("Agent")!=string::npos ||
-                type=="AI_BAD_Cosmonaut" || type=="AI_BAD_Paratrooper"))add(o.h.name,o.h.pos,3);
+                type=="AI_BAD_Cosmonaut" || type=="AI_BAD_Paratrooper")){
+                if(s.actors.size()>=128)return false;
+                add(o.h.name,o.h.pos,3);
+                auto& guard=s.actors.back();
+                guard.yaw=o.h.yaw;
+                guard.vision=o.vision;
+                guard.senses=o.vision.active;
+            }
         }
         drain();
         s.goal=script::first();

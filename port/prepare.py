@@ -144,3 +144,16 @@ for level in (1,2):
     value=shell.split(f'"{key}", LTNULL, ')[1].split(')')[0]
     check=check.replace('g_vt'+key+'.GetFloat()',value)
 (out/'camera.inc').write_text(check.replace('LTTRUE','true').replace('LTFALSE','false'))
+
+# Use the PC CAI distance and field-of-view tests before the Vita BSP trace.
+ai=(game/'ObjectDLL/AI.cpp').read_text()
+utils=(game/'ObjectDLL/AIUtils.cpp').read_text()
+start=ai.index('// Make sure it is close enough',ai.index('LTBOOL CAI::IsObjectPositionVisible('))
+end=ai.index('/* HUH',start)
+constants='\n'.join(line for line in utils.splitlines() if any(
+    line.startswith('const LTFLOAT c_fFOV'+str(angle)+' ') for angle in (120,140,180)))
+assert constants.count('const LTFLOAT')==3
+(out/'vision.inc').write_text(constants+'\n'+ai[start:end]
+    .replace('g_pAIButeMgr->GetSenses()->fNoFOVDistanceSqr','nearDistance*nearDistance')
+    .replace('m_pSenseMgr->IsAlert()','alert')
+    .replace('LTFALSE','false'))
