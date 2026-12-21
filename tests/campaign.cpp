@@ -381,6 +381,38 @@ int main(){
                 assert(actor.patrol.nodes.size()==3 && actor.patrol.moving && actor.pos.x<848);
             }
             assert(foundStasi);
+            // Dispatch the original switch, not the ten tracks or the door.
+            auto leaf=[&](const std::string& name)->walk::Leaf&{
+                for(auto& d:map.doors)if(name==d.data.name)return d;
+                assert(false);return map.doors.front();
+            };
+            auto& panel=leaf("garagedoor1");
+            auto& gate=leaf("door0");
+            auto& blocker=leaf("gdoorblock");
+            assert(gate.data.locked && !gate.open && blocker.data.solid);
+            walk::Point entrance{-400,-467,2032};
+            assert(map.blocked(entrance));
+            auto guardRoute=[&](){
+                for(auto& actor:s.actors)if(actor.name=="stasi10"){
+                    std::vector<navigation::Step> steps;
+                    return navigation::route(actor.pos,{-480,-480,-160},steps);
+                }
+                assert(false);return false;
+            };
+            assert(!guardRoute());
+            script::receive("garagedoorswitch","trigger");
+            for(int j=0;j<20;j++)dialogueFrame();
+            fprintf(stderr,"Garage frame 20 y=%g pitch=%g locked=%d open=%d solid=%u failed=%d\n",panel.offset.y,panel.pitch,gate.data.locked,gate.open,blocker.data.solid,s.failed);
+            assert(panel.offset.y>0 && panel.offset.y<140 && gate.data.locked && !gate.open);
+            for(int j=0;j<70;j++)dialogueFrame();
+            assert(!s.failed && !gate.data.locked && gate.open && gate.notified);
+            assert(!map.blocked(entrance));
+            assert(guardRoute());
+            assert(!blocker.data.solid && fabsf(panel.offset.y-156)<.01f);
+            for(int j=1;j<=10;j++){
+                auto& d=leaf("garagedoor"+std::to_string(j));
+                assert(fabsf(d.pitch+1.5707963f)<.001f);
+            }
             assert(s.sunglasses);
             assert(mission::cameraRange(99,0) && !mission::cameraRange(100,0));
             assert(mission::cameraRange(699,1) && !mission::cameraRange(700,1));
@@ -419,6 +451,21 @@ int main(){
                 assert(snap()==4 && s.intelCount==unsigned(ledger+1));
                 assert(s.ammo[s.gun]==before && script::done(5034)==bool(ledger));
             }
+        }
+        if(path.find("M09S02")!=std::string::npos){
+            auto it=std::find_if(map.doors.begin(),map.doors.end(),[](auto& d){return !strcmp(d.data.name,"caboose");});
+            assert(it!=map.doors.end() && it->mesh && s.grounded);
+            assert(map.supportedBy(*it,{camera[0],camera[1],camera[2]}));
+            float initialX=camera[0]-it->offset.x;
+            script::receive("cabkframer","on");
+            for(int j=0;j<20;j++)mission::simulate(map,camera,.02f,{0,0,camera[3]});
+            assert(it->offset.x>0 && fabsf(camera[0]-it->offset.x-initialX)<.1f);
+            script::receive("cabkframer","pause");dialogueFrame();
+            float paused=it->offset.x;
+            for(int j=0;j<3;j++)dialogueFrame();
+            assert(it->offset.x==paused);
+            script::receive("cabkframer","resume");dialogueFrame();dialogueFrame();
+            assert(it->offset.x>paused && !s.failed);
         }
         if(path.find("M04S01")!=std::string::npos){
             unsigned count=s.intelCount;

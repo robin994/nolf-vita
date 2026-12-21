@@ -17,9 +17,9 @@ static_assert(sizeof(DoorData)==172);
 struct Leaf {
     DoorData data{};
     Point offset{};
-    float yaw=0,sign=1;
+    float yaw=0,sign=1,pitch=0,roll=0;
     bool open=false,notified=false;
-    bool closing=false,aiTriggerable=false;
+    bool closing=false,aiTriggerable=false,mesh=false;
     bool closedEvent(){
         if(open){closing=true;return false;}
         if(!closing || yaw!=0 || fabsf(offset.x)+fabsf(offset.y)+fabsf(offset.z)>.01f)return false;
@@ -35,10 +35,24 @@ struct Leaf {
         notified=true;
         return true;
     }
+    Point toWorld(Point p)const{
+        auto q=data.pivot;
+        float x=p.x-q.x,y=p.y-q.y,z=p.z-q.z;
+        float xx=cosf(roll)*x-sinf(roll)*y,yy=sinf(roll)*x+cosf(roll)*y;
+        float zz=sinf(pitch)*yy+cosf(pitch)*z;
+        return {q.x+offset.x+cosf(yaw)*xx+sinf(yaw)*zz,
+                q.y+offset.y+cosf(pitch)*yy-sinf(pitch)*z,
+                q.z+offset.z-sinf(yaw)*xx+cosf(yaw)*zz};
+    }
     Point local(Point p)const{
         auto q=data.pivot;
         float x=p.x-q.x-offset.x,z=p.z-q.z-offset.z;
-        return {q.x+cosf(yaw)*x-sinf(yaw)*z,p.y-offset.y,q.z+sinf(yaw)*x+cosf(yaw)*z};
+        float y=p.y-q.y-offset.y;
+        float xx=cosf(yaw)*x-sinf(yaw)*z,zz=sinf(yaw)*x+cosf(yaw)*z;
+        if(!pitch && !roll)return {q.x+xx,p.y-offset.y,q.z+zz};
+        float yy=cosf(pitch)*y+sinf(pitch)*zz;
+        return {q.x+cosf(roll)*xx+sinf(roll)*yy,q.y-sinf(roll)*xx+cosf(roll)*yy,
+                q.z-sinf(pitch)*y+cosf(pitch)*zz};
     }
     float range(Point p)const{
         auto b=data.box;
@@ -46,9 +60,15 @@ struct Leaf {
         return hypotf(v.x-std::clamp(v.x,b.lo.x,b.hi.x),v.z-std::clamp(v.z,b.lo.z,b.hi.z));
     }
     bool blocks(Point p,float radius=12)const{
-        return data.solid && p.y+40>data.box.lo.y+offset.y && p.y-43<data.box.hi.y+offset.y && range(p)<radius;
+        if(!data.solid)return false;
+        if(pitch || roll){
+            // Transform the character column into model coordinates.
+            Point feet=p,head=p;feet.y-=43;head.y+=40;
+            return intersects(feet,head,nullptr,radius);
+        }
+        return p.y+40>data.box.lo.y+offset.y && p.y-43<data.box.hi.y+offset.y && range(p)<radius;
     }
-    bool intersects(Point a,Point b,float* hit=nullptr)const{
+    bool intersects(Point a,Point b,float* hit=nullptr,float expand=0)const{
         if(!data.solid)return false;
         a=local(a);b=local(b);
         float enter=0,leave=1;
@@ -59,6 +79,10 @@ struct Leaf {
             return enter<=leave;
         };
         auto box=data.box;
+        if(expand){
+            box.lo.x-=expand;box.hi.x+=expand;
+            box.lo.z-=expand;box.hi.z+=expand;
+        }
         bool inside=slab(a.x,b.x,box.lo.x,box.hi.x) && slab(a.y,b.y,box.lo.y,box.hi.y) && slab(a.z,b.z,box.lo.z,box.hi.z);
         if(inside && hit)*hit=enter;
         return inside;

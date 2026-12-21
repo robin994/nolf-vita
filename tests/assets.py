@@ -18,7 +18,18 @@ def scene(path):
         tag,doors,water,blockers=fields(f,'4sIII')
         assert tag==b'DYN2' and doors in range(int(morocco),129) and blockers<=triangles
         names=[fields(f,'48s124x')[0].rstrip(b'\0') for _ in range(doors)]
-        assert len(f.read())==24*water
+        assert len(f.read(24*water))==24*water
+        tag=f.read(4)
+        if tag:
+            assert tag==b'BSP1'
+            count,=fields(f,'I')
+            assert 0<count<=doors
+            for _ in range(count):
+                slot,n=fields(f,'II')
+                assert slot<doors and 0<n<=65535
+                data=np.fromfile(f,'<f4',n*9)
+                assert data.size==n*9 and np.isfinite(data).all()
+            assert not f.read()
     rendered=set()
     with path.open('rb') as f:
         magic,count,sky,width,height=fields(f,'4s16x4I')

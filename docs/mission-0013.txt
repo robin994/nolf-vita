@@ -1,0 +1,39 @@
+00.13 · KeyFramer e geometria mobile
+
+EVTB contiene 157 sequenze associate a modelli BSP di 27 scene, oltre ai
+quattro bersagli dedicati di T01S03. M01 conserva EVT3. Il generatore estrae
+GetKFWaveValue da KeyFramer.cpp, le funzioni di interpolazione da
+CommonUtilities.cpp e Bezier_Evaluate da ltbeziercurve.h. La gestione del
+tempo e dei messaggi è locale. Sono supportati on, off, forward, backward,
+pause, resume e cambio di direzione. La rotazione interpola gli angoli
+separatamente. Su più assi può differire dalla rotazione del client PC.
+Restano fuori sequenze di camere, luci, suoni, personaggi e altri oggetti,
+orientamento automatico e spinte laterali. La sezione BSP1 di 12 file di
+collisione conserva i triangoli mobili per i modelli solidi senza BoxPhysics.
+
+Test automatizzati su Mac
+Il test isolato di M02S02 invia trigger a GarageDoorSwitch. Le dieci sezioni
+del portone ricevono forward e on dal trigger del DAT. A 2 secondi la porta
+di collisione è ancora bloccata. A fine ciclo i dieci pannelli sono ruotati,
+Gdoorblock non è più solido e Door0 è aperta. CAIPathMgr trova un percorso
+verso il primo nodo di stasi10 dopo lo sblocco. Non è stato verificato che
+la guardia riparta da sola. Il test iniziale delle pattuglie, eseguito prima
+di attivare l’interruttore, resta a 136 percorsi completi su 150.
+
+M09S02 verifica l’appoggio sul pavimento interno di Caboose, lo spostamento
+relativo durante la corsa senza input di movimento, la pausa e la ripresa.
+Il test usa l’ordine on per isolare CabKFramer. Non comprende l’intera
+sequenza narrativa. ./test.sh ha superato anche i test ASan e UBSan.
+
+Vita3K su macOS · VPK release con ATTRIBUTE2=12
+Il selettore non ha risposto ai comandi automatici in T01S01. Il test
+tour.flag ha caricato in successione le 61 scene senza input di movimento.
+Due esecuzioni, con texture-cache true e false in profili locali separati.
+Entrambe hanno registrato 61 scene uniche con loaded=1, active=1 e gl=0.
+M02S02 ha 462 gruppi e 25 attori, M09S02 ha 186 gruppi e 27 attori.
+La schermata di T10S01 mostra il mondo e l’arma al termine del primo giro.
+Ogni log riporta anche 1593 messaggi Unhandled EXC_BAD_ACCESS durante i
+cambi di livello e AudioQueueStart 1937010544. La causa rimane aperta.
+La modalità tour è stata disattivata dopo le prove. Il test di caricamento
+non verifica la giocabilità continua, le sequenze del garage e del vagone
+su Vita3K, la parità visiva con il PC o le prestazioni su console.

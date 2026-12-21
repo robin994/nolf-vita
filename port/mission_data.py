@@ -126,7 +126,7 @@ def write_target(f,track,placed):
 
 def logic(index,out):
     from campaign import chapters
-    import dialogue,intelligence,placement,re
+    import dialogue,intelligence,placement,re,keyframes
     attributes=rez.read(index['ATTRIBUTES/AIBUTES.TXT']).decode('latin1')
     near=float(re.search(r'(?m)^NoFOVDistance\s*=\s*([\d.]+)',attributes)[1])
     sight={}
@@ -147,7 +147,7 @@ def logic(index,out):
         data=rez.read(index['WORLDS/'+level+'.DAT'])
         with (out/(level+'.evt')).open('wb') as f:
             guns=weapons(index,generic)
-            f.write(b'EVTA'+guns[4:]+struct.pack('<B',level in cameras) if generic else guns)
+            f.write(b'EVTB'+guns[4:]+struct.pack('<B',level in cameras) if generic else guns)
             placed=list(objects(data))
             if generic:
                 ai_doors=[o['Name'].lower().encode('latin1') for o in placed
@@ -155,6 +155,9 @@ def logic(index,out):
                 f.write(struct.pack('<H',len(ai_doors)))
                 for name in ai_doors:
                     f.write(struct.pack('<H',len(name))+name)
+            if generic and level!='T01S03':
+                for track,model_obj,seq in keyframes.tracks(placed):
+                    keyframes.write(f,track,model_obj,seq)
             slots=intelligence.slots(level,placed) if generic else {}
             floor=placement.Floor(index,out/(level+'.col')) if slots else None
             for o in placed:
@@ -218,7 +221,11 @@ def logic(index,out):
                         if generic:commands+=('delayid','repeatid','loopid')
                         if v.lower().split(' ')[0] not in commands and not v.lower().startswith('rand'):
                             if not target: continue
-                            v=f'msg {target} ({v})'
+                            # A raw trigger message is already addressed. Each
+                            # statement must reach the same object. ConParse
+                            # treats ';' as a separator even inside parentheses.
+                            v=';'.join(f'msg {target} ({part.strip()})'
+                                       for part in v.split(';') if part.strip())
                     elif k not in ('CleanUpTriggerMsg','OnTriggerMessage','OpenedCommand','DefaultSpawn'):continue
                     props.append(v.encode('latin1'))
                 f.write(struct.pack('<48s40s4fII',name.encode('latin1'),tag.encode('latin1'),*o['Pos'],o['Rotation'][1],int(o.get('UnlockHitPts',1) if generic and tag=='Lock' else o.get('ActivationCount',1)),len(props)))
@@ -235,6 +242,8 @@ def logic(index,out):
                         for flag,key in enumerate(('StartOn','CanSkip','OneTimeOnly','CreateCamera'),3):
                             if o.get(key):bits|=1<<flag
                     f.write(struct.pack('<3fI',*o.get('Dims',(0,0,0)),bits))
+                    if tag=='Switch':
+                        keyframes.text(f,o.get('OffTriggerMessage',''))
                     if tag=='Intelligence':
                         f.write(struct.pack('<4B3f',slots[id(o)],o['PhotoOnly'],o['StartHidden'],
                                             o['Visible'],*o['Scale']))

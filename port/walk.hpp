@@ -14,6 +14,22 @@ class Collision {
     static constexpr int side=192;
     static constexpr float cell=192;
     std::vector<Triangle> triangles;
+    struct Mesh {
+        unsigned slot;
+        std::vector<Triangle> local,world;
+        Leaf last;
+        bool ready=false;
+    };
+    std::vector<Mesh> meshes;
+    template<class Test> bool checkColumn(float x,float y,float z,Test test)const{
+        for(auto id:grid[bin(x)*side+bin(z)])if(!test(triangles[id]))return false;
+        for(auto& m:meshes){
+            auto& d=doors[m.slot];
+            if(!d.data.solid || d.range({x,y,z})>110)continue;
+            for(auto& tri:m.world)if(!test(tri))return false;
+        }
+        return true;
+    }
     std::vector<unsigned> grid[side*side];
     static int bin(float x) {return std::clamp(int(floorf(x/cell))+side/2,0,side-1);}
     static float segment(float x,float z,const Point& a,const Point& b) {
@@ -28,8 +44,39 @@ public:
     std::vector<Box> liquids;
     bool hasAIFlags=false;
     struct Body {float vy=0;bool airborne=false,swimming=false;} body;
+    bool supportedBy(const Leaf& d,Point p)const{
+        if(!d.data.solid || d.range(p)>90)return false;
+        for(auto& m:meshes)if(&doors[m.slot]==&d){
+            for(auto& t:m.world){
+                auto& [a,b,c]=t;
+                float dx=b.x-a.x,dz=b.z-a.z,ex=c.x-a.x,ez=c.z-a.z;
+                float det=dx*ez-ex*dz;
+                if(fabsf(det)<.01f)continue;
+                float u=((p.x-a.x)*ez-(p.z-a.z)*ex)/det;
+                float v=((p.z-a.z)*dx-(p.x-a.x)*dz)/det;
+                if(u<-.00001f || v<-.00001f || u+v>1.00001f)continue;
+                float y=a.y+u*(b.y-a.y)+v*(c.y-a.y);
+                if(fabsf(y+45-p.y)<.2f)return true;
+            }
+        }
+        return false;
+    }
+    void syncModels(){
+        for(auto& m:meshes){
+            auto& d=doors[m.slot];
+            auto& last=m.last;
+            if(m.ready && d.yaw==last.yaw && d.pitch==last.pitch && d.roll==last.roll &&
+                d.offset.x==last.offset.x && d.offset.y==last.offset.y && d.offset.z==last.offset.z)continue;
+            m.world.resize(m.local.size());
+            for(size_t j=0;j<m.local.size();++j){
+                auto& t=m.local[j];
+                m.world[j]={d.toWorld(t.a),d.toWorld(t.b),d.toWorld(t.c)};
+            }
+            last=d;m.ready=true;
+        }
+    }
     bool blocked(Point p)const{
-        for(auto& d:doors)if(d.blocks(p))return true;
+        for(auto& d:doors)if(!d.mesh && d.blocks(p))return true;
         return false;
     }
     Leaf* nearDoor(Point p){
@@ -51,6 +98,8 @@ public:
     }
     void message(const char* name,const char* msg,Point player){
         for(auto& door:doors)if(!strcmp(door.data.name,name)){
+            if(!strcmp(msg,"solid 0") || !strcmp(msg,"solid false"))door.data.solid=0;
+            if(!strcmp(msg,"solid 1") || !strcmp(msg,"solid true"))door.data.solid=1;
             if(!strcmp(msg,"unlock"))door.data.locked=0;
             if(!strcmp(msg,"lock"))door.data.locked=1;
             if(!strcmp(msg,"trigger") || !strcmp(msg,"triggeropen"))request(door,true,player);
@@ -59,24 +108,29 @@ public:
     }
     unsigned rayCount=0;
     bool visible(Point from,Point to) const {
-        for(auto& d:doors)if(d.intersects(from,to))return false;
+        for(auto& d:doors)if(!d.mesh && d.intersects(from,to))return false;
         auto sub=[](Point a,Point b){return Point{a.x-b.x,a.y-b.y,a.z-b.z};};
         auto cross=[](Point a,Point b){return Point{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};};
         auto dot=[](Point a,Point b){return a.x*b.x+a.y*b.y+a.z*b.z;};
         Point d=sub(to,from);
-        for (unsigned i=0;i<rayCount;i++) {
-            const auto& [a,b,c]=triangles[i];
+        auto clear=[&](const Triangle& triangle){
+            const auto& [a,b,c]=triangle;
             Point e=sub(b,a),f=sub(c,a),h=cross(d,f);
             float det=dot(e,h);
-            if (fabsf(det)<.00001f) continue;
+            if (fabsf(det)<.00001f) return true;
             Point s=sub(from,a);
             float u=dot(s,h)/det;
-            if (u<0 || u>1) continue;
+            if (u<0 || u>1) return true;
             Point q=cross(s,e);
             float v=dot(d,q)/det;
-            if (v<0 || u+v>1) continue;
+            if (v<0 || u+v>1) return true;
             float t=dot(f,q)/det;
             if (t>.0001f && t<.9999f) return false;
+            return true;
+        };
+        for(unsigned i=0;i<rayCount;i++)if(!clear(triangles[i]))return false;
+        for(auto& m:meshes)if(doors[m.slot].intersects(from,to)){
+            for(auto& t:m.world)if(!clear(t))return false;
         }
         return true;
     }
@@ -86,7 +140,7 @@ public:
         if (fread(&n,4,1,f)!=1 || n>65535 || n==0) return false;
         triangles.resize(n);
         if (fread(triangles.data(),sizeof(Triangle),n,f)!=n) return false;
-        body={};doors.clear();liquids.clear();
+        body={};doors.clear();liquids.clear();meshes.clear();
         rayCount=n;
         unsigned header[4];
         size_t bytes=fread(header,1,16,f);
@@ -99,6 +153,24 @@ public:
             }
             for(auto& b:liquids)if(!fread(&b,sizeof(Box),1,f))return false;
         }
+        unsigned meshHeader[2];
+        if(size_t nread=fread(meshHeader,1,8,f)){
+            if(nread!=8 || meshHeader[0]!=0x31505342 || meshHeader[1]>doors.size())return false;
+            meshes.resize(meshHeader[1]);
+            unsigned total=0;
+            for(auto& m:meshes){
+                unsigned size;
+                if(!fread(&m.slot,4,1,f) || m.slot>=doors.size() || doors[m.slot].mesh ||
+                   !fread(&size,4,1,f) || !size || size>65535 || (total+=size)>65535)return false;
+                m.local.resize(size);
+                if(fread(m.local.data(),sizeof(Triangle),size,f)!=size)return false;
+                for(auto& t:m.local)for(auto p:{t.a,t.b,t.c})
+                    if(!(fabsf(p.x)<131072 && fabsf(p.y)<131072 && fabsf(p.z)<131072))return false;
+                doors[m.slot].mesh=true;
+            }
+            syncModels();
+        }
+        if(ferror(f) || fgetc(f)!=EOF)return false;
         for (auto& cells:grid) cells.clear();
         unsigned entries=0;
         for (unsigned i=0;i<n;++i) {
@@ -116,24 +188,25 @@ public:
     bool stand(float x,float z,float& y) const {
         const float feet=y-45;
         float ground=-100000;
-        for (unsigned index:grid[bin(x)*side+bin(z)]) {
-            const auto& [a,b,c]=triangles[index];
-            if (std::max({a.y,b.y,c.y})<feet-35 || std::min({a.y,b.y,c.y})>feet+88) continue;
+        if(!checkColumn(x,y,z,[&](const Triangle& tri){
+            const auto& [a,b,c]=tri;
+            if (std::max({a.y,b.y,c.y})<feet-35 || std::min({a.y,b.y,c.y})>feet+88) return true;
             float dx=b.x-a.x,dz=b.z-a.z,ex=c.x-a.x,ez=c.z-a.z;
             float det=dx*ez-ex*dz;
             if (fabsf(det)<.01f) {
                 if (std::min({a.y,b.y,c.y})<feet+86 && std::max({a.y,b.y,c.y})>feet+19 &&
                     std::min({segment(x,z,a,b),segment(x,z,b,c),segment(x,z,c,a)})<12*12)
                     return false;
-                continue;
+                return true;
             }
             float u=((x-a.x)*ez-(z-a.z)*ex)/det;
             float v=((z-a.z)*dx-(x-a.x)*dz)/det;
-            if (u<-.00001f || v<-.00001f || u+v>1.00001f) continue;
+            if (u<-.00001f || v<-.00001f || u+v>1.00001f) return true;
             float h=a.y+u*(b.y-a.y)+v*(c.y-a.y);
             if (h>feet+19 && h<feet+88) return false;
             if (h<=feet+19) ground=std::max(ground,h);
-        }
+            return true;
+        }))return false;
         for(auto& d:doors)if(d.data.solid && d.data.slide.y && d.range({x,y,z})<12){
             float top=d.data.box.hi.y+d.offset.y;
             if(top<=feet+19)ground=std::max(ground,top);
@@ -200,21 +273,22 @@ public:
     }
     bool clearColumn(float x,float z,float y) const{
         if(blocked({x,y,z}))return false;
-        for(unsigned id:grid[bin(x)*side+bin(z)]){
-            auto& [a,b,c]=triangles[id];
-            if(std::max({a.y,b.y,c.y})<=y-44.9f || std::min({a.y,b.y,c.y})>=y+41)continue;
+        if(!checkColumn(x,y,z,[&](const Triangle& tri){
+            const auto& [a,b,c]=tri;
+            if(std::max({a.y,b.y,c.y})<=y-44.9f || std::min({a.y,b.y,c.y})>=y+41)return true;
             float dx=b.x-a.x,dz=b.z-a.z,ex=c.x-a.x,ez=c.z-a.z;
             float det=dx*ez-ex*dz;
             if(fabsf(det)<.01f){
                 if(std::min({segment(x,z,a,b),segment(x,z,b,c),segment(x,z,c,a)})<144)return false;
-                continue;
+                return true;
             }
             float u=((x-a.x)*ez-(z-a.z)*ex)/det;
             float v=((z-a.z)*dx-(x-a.x)*dz)/det;
-            if(u<-.00001f || v<-.00001f || u+v>1.00001f)continue;
+            if(u<-.00001f || v<-.00001f || u+v>1.00001f)return true;
             float h=a.y+u*(b.y-a.y)+v*(c.y-a.y);
             if(h>y-44.9f && h<y+41)return false;
-        }
+            return true;
+        }))return false;
         return true;
     }
     void move(float* camera,float dx,float dz) const {

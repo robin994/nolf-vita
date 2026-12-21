@@ -41,6 +41,7 @@ bool readText(FILE* f,string& value){
     value.resize(len);
     return fread(value.data(),1,len,f)==len;
 }
+#include "keyframer.inc"
 struct TrackKey {Point delta;float duration;string command;};
 struct Object {
 
@@ -59,7 +60,8 @@ struct Object {
     string activation[2];
     bool activated=false;
     Vision vision;
-    string patrol;
+    string patrol,offCommand;
+    int track=-1;
     unsigned char preserve=0;
     unsigned cursor=0;
     int selected=-1;
@@ -73,6 +75,7 @@ struct Object {
     bool inside=false,playing=false,removed=false;
 };
 std::vector<Object> objects;
+std::vector<keyframe::Track> tracks;
 std::map<string,script::EventCounter> counters;
 std::deque<std::pair<string,string>> queue;
 float *cam;
@@ -96,6 +99,9 @@ void fireObject(Object& o){
         ++s.charges;
     }
     ++o.hits;
+    if(!o.offCommand.empty() && o.hits%2==0){
+        script::run(o.offCommand.c_str());return;
+    }
     if(!strcmp(o.h.type,"Trigger") || !strcmp(o.h.type,"ExitTrigger")){
         if(!o.trigger.activate(o.h.required))return;
     }else if(o.hits<std::max(1u,o.h.required))return;
@@ -308,6 +314,18 @@ Object* cameraTarget(float pitch){
     return candidate;
 }
 void dispatch(const string& n,const string& m){
+    for(auto& o:objects)if(o.track>=0 && n==o.h.name){
+        size_t start=0;
+        while(start<m.size()){
+            auto end=m.find(';',start);
+            auto cmd=m.substr(start,end-start);
+            cmd.erase(0,cmd.find_first_not_of(" \t"));
+            cmd.erase(cmd.find_last_not_of(" \t")+1);
+            tracks[o.track].message(cmd);
+            if(end==string::npos)break;
+            start=end+1;
+        }
+    }
     if(s.scene==52){
         if(m=="hidden true")s.hiddenProps|=propBit(n);
         if(m=="hidden false")s.hiddenProps&=~propBit(n);
@@ -916,7 +934,7 @@ float distance(Point a,Point b){
     return sqrtf(x*x+y*y+z*z);
 }
 bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry entry){
-    cam=camera;world=&map;objects.clear();counters.clear();queue.clear();script::reset(entry);resetShots();
+    cam=camera;world=&map;tracks.clear();objects.clear();counters.clear();queue.clear();script::reset(entry);resetShots();
     client::reset();
     s={};
     if(scene==52){
@@ -925,7 +943,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
     }
     s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && magic[3]!='A'))return false;
+    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && magic[3]!='A' && magic[3]!='B'))return false;
     unsigned gunCount=magic[3]>='6'?4:2;
     if(fread(guns,sizeof(Gun),gunCount,f)!=gunCount)return false;
     unsigned intelSlots=0;
@@ -935,7 +953,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
         s.sunglasses=camera;
     }
     for(auto& d:map.doors)d.aiTriggerable=magic[3]<'A' && d.data.interactive;
-    map.hasAIFlags=magic[3]=='A';
+    map.hasAIFlags=magic[3]>='A';
     if(map.hasAIFlags){
         unsigned short count;
         if(!fread(&count,2,1,f) || count>4096)return false;
@@ -969,6 +987,12 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
             if(!fread(&o.dims,12,1,f) || !fread(&o.flags,4,1,f) || o.flags>(scene==52 && magic[3]>='6' && starts(h.type,"AI_BAD_")?511u:!strcmp(h.type,"CinematicTrigger")?127u:7u))return false;
             for(float d:{o.dims.x,o.dims.y,o.dims.z})if(!(d>=0 && d<100000))return false;
         }
+        if(magic[3]=='B' && !strcmp(h.type,"KeyFramer")){
+            if(tracks.size()>=256)return false;
+            o.track=int(tracks.size());
+            if(!tracks.emplace_back().load(f,map))return false;
+        }
+        if(magic[3]=='B' && !strcmp(h.type,"Switch") && !readText(f,o.offCommand))return false;
         if(!strcmp(h.type,"Intelligence")){
             if(magic[3]>='8'){
                 unsigned char meta[4];float scale[3];
@@ -1002,7 +1026,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
                    !(v.distance>=0 && v.distance<100000 && v.nearDistance>=0 && v.nearDistance<100000) ||
                    v.enabled>1 || v.active>1)return false;
             }
-            if(magic[3]=='A' && !readText(f,o.patrol))return false;
+            if(magic[3]>='A' && !readText(f,o.patrol))return false;
             if(!fread(&o.preserve,1,1,f) || o.preserve>1 || !readText(f,o.activation[0]) ||
                !readText(f,o.activation[1]))return false;
         }
@@ -1103,6 +1127,26 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
 int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use){
     if(s.failed || s.exit)return -1;
     if(s.scene>4){
+        // Preserve the local contact point only while physically standing
+        // on a PushObjects model. Keep the collision and renderer poses paired.
+        walk::Leaf* support=nullptr;
+        Point body{cam[0],cam[1],cam[2]},contact{};
+        for(auto& track:tracks){
+            if(!track.active || track.paused)continue;
+            if(!support && (track.flags&8) && !world->body.airborne && world->supportedBy(*track.model,body)){
+                support=track.model;
+                contact=support->local(body);
+            }
+            track.tick(dt);
+        }
+        world->syncModels();
+        if(support){
+            Point moved=support->toWorld(contact);
+            if(world->clearColumn(moved.x,moved.z,moved.y)){
+                cam[0]=moved.x;cam[1]=moved.y;cam[2]=moved.z;
+            }
+        }
+        drain();
         s.pickCooldown-=dt;
         if(!s.choices.empty()){
             if(use)for(auto& o:objects)if(o.playing && o.speaking && o.selected<0 && s.selection<o.lines[o.cursor].choices.size()){

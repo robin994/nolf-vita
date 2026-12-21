@@ -165,3 +165,11 @@ body=patrol[patrol.index('LTBOOL bGotoNextNode'):patrol.rindex('}')]
 wait=method(states,'LTBOOL CAIHumanStatePatrol::UpdateTaskWait()')
 (out/'patrol.inc').write_text(body)
 (out/'patrol_wait.inc').write_text(wait[wait.index('{')+1:wait.rindex('}')])
+
+# Velocity curves, rotation easing and cubic interpolation used by PC KeyFramer.
+kf=(game/'ObjectDLL/KeyFramer.cpp').read_text()
+shared=(game/'Shared/CommonUtilities.cpp').read_text()
+curve=(src.parents[1]/'LT2/sdk/inc/ltbeziercurve.h').read_text()
+(out/'keymath.inc').write_text(method(kf,'LTFLOAT GetKFWaveValue(')+
+    ''.join(method(shared,'float WaveFn_'+name+'(') for name in ('Linear','Sine','SlowOff','SlowOn'))+
+    curve[curve.index('inline void Bezier_Evaluate'):curve.index('// Returns the distance')])

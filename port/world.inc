@@ -303,6 +303,8 @@ static void render_world(){
             glPushMatrix();
             glTranslatef(p.x+d.offset.x,p.y+d.offset.y,p.z+d.offset.z);
             glRotatef(d.yaw*57.29578f,0,1,0);
+            if(d.pitch)glRotatef(d.pitch*57.29578f,1,0,0);
+            if(d.roll)glRotatef(d.roll*57.29578f,0,0,1);
             glTranslatef(-p.x,-p.y,-p.z);
         }
         if(b.alpha>=0){glAlphaFunc(GL_GREATER,b.alpha/255.f);glEnable(GL_ALPHA_TEST);}
