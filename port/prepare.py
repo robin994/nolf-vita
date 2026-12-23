@@ -273,3 +273,21 @@ node_src=(game/'ObjectDLL/AINode.cpp').read_text(encoding='latin1')
     method(node_src,'VantageStatus CAINode::GetVantageStatus(')+
     method(nodes,'CAINode* CAINodeMgr::FindNearestCoverFromThreat(')+
     method(nodes,'CAINode* CAINodeMgr::FindNearestVantageToThreat('))
+
+# Cover time and animation-driven pistol movement. P5 handles the final
+# sample without accessing the element beyond the movement table.
+p5=(src.parent/'object/p5_fixes.cpp').read_text(encoding='latin1')
+corner=movement[movement.index('static const float s_afPistolCornerRight'):movement.index('LTFLOAT GetMovementData(const float*')]
+(out/'corner.inc').write_text(corner+
+    method(p5,'static float P5_MovementSample(').replace('_isnan','std::isnan')+
+    method(p5,'LTFLOAT P5_GetMovementData('))
+strategy_src=(game/'ObjectDLL/AIHumanStrategy.cpp').read_text()
+cover_update=method(strategy_src,'void CAIHumanStrategyCover::Update()')
+(out/'cover_clock.inc').write_text(cover_update.replace('CAIHumanStrategyCover::','')
+    .replace('CAIHumanStrategy::Update();','').replace('LTTRUE','true'))
+
+# A shot counts as an attack for half a second when it passes near the guard.
+fire_info=method(ai,'void CAI::UpdateTarget()')
+fire_info=fire_info[fire_info.index("// If they've shot recently"):fire_info.rindex('}')]
+(out/'under_fire.inc').write_text(fire_info.replace('m_pTarget->SetAttacking(LTTRUE);','return true;')
+    .replace('g_pLTServer->GetTime()','now'))

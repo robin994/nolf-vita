@@ -23,6 +23,7 @@ struct FireEvent {
     bool bSilenced=false;
     Point vFiredPos{};
     unsigned serial=0;
+    Point vImpactPos{};
 };
 struct Hearing {
     float radius=0,delay=0,remaining=0;
@@ -37,6 +38,19 @@ struct BodySense {
     std::bitset<128> seen;
     unsigned subject=0;
     bool pending=false,stayOnArrival=false,staying=false;
+};
+// Persistent part of CAIHumanStrategyCover and its corner subclasses.
+struct CoverState {
+    enum State {eCovered,eWillUncover,eUncovering,eUncovered,eWillCover,eCovering} m_eState=eCovered;
+    enum Kind {Duck=1,Blind=2,OneWay=4,TwoWay=8};
+    float m_fCoverTime=1,m_fUncoverTime=1,m_fCoverTimer=0,m_fUncoverTimer=0,m_fCoverDelay=0,m_fUncoverDelay=0;
+    bool m_bWantCover=false,m_bWantUncover=false;
+    int kind=0;
+    bool right=true;
+    Point dir{};
+    float elapsed=0,m_fAnimTimePrev=0;
+    bool corner()const{return kind&(OneWay|TwoWay);}
+    bool exposed()const{return m_eState==eUncovering || m_eState==eUncovered || m_eState==eWillCover;}
 };
 struct Actor {
     std::string name;
@@ -71,7 +85,8 @@ struct Actor {
     struct Tactic {
         int node=-1,health=0;
         bool vantage=false,duck=false,open=false,starting=true;
-        float timer=0,elapsed=0,coverTime=0,openTime=0;
+        float timer=0,elapsed=0;
+        CoverState cover;
         Patrol path;
     } tactic;
     struct Turn {float start=0,delta=0,elapsed=0,duration=0;} turn;
@@ -141,7 +156,9 @@ struct Session {
 };
 struct Checkpoint;
 extern Session s;
-bool attack(Actor&,Point,float,Point&);
+struct Gun;
+// Accuracy below one adds the weapon perturbation used for blind fire.
+bool attack(Actor&,Point,float,Point&,Gun* gun=nullptr,float accuracy=1);
 bool begin(FILE*,int,walk::Collision&,float*,script::Entry entry=script::Entry::Fresh,const Checkpoint* saved=nullptr);
 int frame(float dt,float pitch,bool fire,bool reload,bool swap,bool use);
 float distance(Point,Point);

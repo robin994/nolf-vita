@@ -23,6 +23,7 @@ struct CWeapon {
     Burst& b;
     const Stats& data;
     Point& impact;
+    Gun* gun;
     bool fired=false;
     CWeapon* GetParent(){return this;}
     int GetAmmoId(){return 0;}
@@ -37,6 +38,12 @@ struct CWeapon {
         b.cooldown=data.delay;
         b.animation=.30f;
         auto p=f.vFirePos+f.vPath;
+        if(gun && f.fPerturbR>0){
+            auto v=f.vPath;
+            float flat=hypotf(v.x,v.z),range=hypotf(flat,v.y);
+            auto dir=trajectory(*gun,atan2f(v.x,v.z),atan2f(v.y,flat),f.fPerturbR);
+            p=f.vFirePos+LTVector(dir.x,dir.y,dir.z)*range;
+        }
         impact={p.x,p.y,p.z};
         fired=true;
     }
@@ -45,7 +52,7 @@ struct Services {
     Actor& actor;
     CWeapon& gun;
     LTVector target;
-    float dt;
+    float dt,accuracy;
     LTVector GetPosition(){auto p=actor.pos;return {p.x,p.y,p.z};}
     LTVector GetWeaponPosition(CWeapon*){auto p=GetPosition();p.y+=23;return p;}
     LTVector GetForwardVector(){return {sinf(actor.yaw),0,cosf(actor.yaw)};}
@@ -61,7 +68,7 @@ struct Services {
     void GetObjectDims(HOBJECT,LTVector* v){v->Init(18,36,18);}
     void GetObjectPos(HOBJECT h,LTVector* v){*v=*h;}
     float GetFrameTime(){return dt;}
-    float GetAccuracy(){return 1.f;} // CAITarget already applied the aim error.
+    float GetAccuracy(){return accuracy;} // CAITarget already applied the normal aim error.
     CWeapon* GetCurrentWeapon(){return &gun;}
     bool IsLocked(){return actor.burst.reload>0;}
 };
@@ -105,10 +112,10 @@ struct CAIHumanStrategyShootBurst final:CAIHumanStrategyShoot {
 #include "shoot.inc"
 #undef LOWER_BY_DIFFICULTY
 }
-bool attack(Actor& a,Point eye,float dt,Point& impact){
+bool attack(Actor& a,Point eye,float dt,Point& impact,Gun* gun,float accuracy){
     auto& b=a.burst;
-    CWeapon weapon{b,stats[a.model==0],impact};
-    Services services{a,weapon,{eye.x,eye.y-25,eye.z},dt};
+    CWeapon weapon{b,stats[a.model==0],impact,gun};
+    Services services{a,weapon,{eye.x,eye.y-25,eye.z},dt,accuracy};
     CAIHumanStrategyShootBurst strategy(services);
     if(b.state==Burst::fire && b.cooldown<=0 && b.rounds)strategy.HandleFired();
     strategy.Update(nullptr);

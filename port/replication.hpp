@@ -10,6 +10,8 @@ struct Entity {
     bool assassin,walking,body;
     float deathTime;
     bool duck=false;
+    int motion=-1; // cover clip, see COVER_CLIPS
+    float motionTime=0;
     bool hostile()const{return model==0 || model==3 || model==21;}
 };
 void reset();

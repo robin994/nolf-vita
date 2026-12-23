@@ -1,3 +1,5 @@
 /build/
 /upstream/
 __pycache__/
+
+/native/src/

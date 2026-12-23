@@ -45,6 +45,14 @@ class Skeleton:
             transforms=np.frombuffer(f.read(size),'<f4').reshape(len(self.names),n,7)
             self.clips[name.lower()]=(keys,transforms)
         assert f.tell()==end
+        # The binding offset moves a whole clip relative to the object. Corner
+        # poses rely on it, since the server has already moved the object.
+        self.offsets={}
+        seek('AnimBindings')
+        for _ in range(unpack('I')[0]):
+            name=string().lower()
+            self.offsets[name]=unpack('6f')[3:]
+        # A character file continues with the bindings of its child model.
 
     def matrices(self,name):
         times,t=self.clips[name]
@@ -64,6 +72,7 @@ class Skeleton:
         m[:,:,2,1]=(y*z+w*x)*scale
         for i,parent in enumerate(self.parents):
             if parent>=0:m[i]=m[parent]@m[i]
+        m[:,:,:3,3]+=np.array(self.offsets.get(name,(0,0,0)),dtype='f4')
         return m
 
     def sample(self,name,weights):

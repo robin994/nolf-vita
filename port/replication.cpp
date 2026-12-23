@@ -49,6 +49,24 @@ const Entity* lookup(uint16_t id){
     return object;
 }
 const std::vector<Entity>& entities(){return visible;}
+// Clips 5 to 17 of the pistol guard follow COVER_CLIPS in mission_data.py.
+static void coverPose(const Actor& a,Entity& e){
+    const auto& t=a.tactic;
+    const auto& c=t.cover;
+    if(a.model!=3 || t.node<0 || t.vantage || !t.path.arrived || c.kind==CoverState::Duck)return;
+    bool blind=c.kind==CoverState::Blind;
+    bool firing=a.burst.animation>0;
+    e.motionTime=c.elapsed;
+    switch(c.m_eState){
+    case CoverState::eCovered:
+    case CoverState::eWillUncover:e.motion=blind?4:5;break;
+    case CoverState::eUncovering:e.motion=blind?14:c.right?7:6;break;
+    case CoverState::eCovering:e.motion=blind?15:c.right?9:8;break;
+    default:
+        e.motion=blind?(firing?17:16):(firing?12:10)+c.right;
+        if(firing)e.motionTime=.3f-a.burst.animation;
+    }
+}
 void publish(const std::vector<Actor>& actors){
     if(actors.size()>128){reset();return;}
     if(actors.size()<visible.size() || visible.capacity()<128)reset();
@@ -69,6 +87,7 @@ void publish(const std::vector<Actor>& actors){
         sender.WriteObjectID(&msg,&ids[i]);
         static_assert(std::is_trivially_copyable_v<Entity>);
         Entity update{msg.id,a.pos,a.goal,a.model,a.hp,a.burst.animation,a.yaw,a.assassin,a.patrol.moving,a.body,a.deathTime,a.tactic.duck};
+        coverPose(a,update);
         Entity copy{};
         if(!local::send(true,&update,sizeof(update)) ||
            !local::receive(false,&copy,sizeof(copy))){reset();return;}

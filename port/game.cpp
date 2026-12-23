@@ -351,6 +351,16 @@ void acquire(int id){
     }
 }
 #include "gadget_runtime.inc"
+// Run the weapon strategy and apply a hit that reaches the player.
+void engage(Actor& a,Point p,float dt,float accuracy=1){
+    Point muzzle=a.pos,impact{};
+    muzzle.y+=23;
+    if(!attack(a,p,dt,impact,&guns[a.model==0],accuracy))return;
+    if(hypotf(impact.x-p.x,impact.z-p.z)<18 && impact.y<p.y+16 && world->visible(muzzle,impact)){
+        s.health=std::max(0,s.health-7);s.hurt=.25f;
+        if(!s.health)s.failed=true;
+    }
+}
 #include "tactical_nodes.inc"
 #include "actor_commands.inc"
 void dispatch(const string& n,const string& m){
@@ -772,6 +782,7 @@ void interact(bool use,float pitch){
 void shoot(float pitch){
     auto& gun=guns[s.gun];
     Point p=eye(),dir=trajectory(gun,cam[3],pitch,s.spread);
+    s.lastFire.vImpactPos={p.x+gun.range*dir.x,p.y+gun.range*dir.y,p.z+gun.range*dir.z};
     if(s.gun==4){s.spears.push_back({p,dir});return;}
     if(s.scene==2 && !s.phase){
         for(auto& door:world->doors)if(!strcmp(door.data.name,"hinge")){
@@ -1067,7 +1078,6 @@ void think(Actor& a,float dt){
     a.patrol.interrupt();
     if(sample || a.search<=0){a.lastSeen=p;a.search=3;a.searchPlanned=false;}
     a.yaw=atan2f(a.lastSeen.x-a.pos.x,a.lastSeen.z-a.pos.z);
-    Point impact{};
     if(a.model==21){
         if((a.timer-=dt)<=0 && sense.m_bStimulationFull && world->visible(muzzle,p)){
             auto aim=aimHuman(p,.1f,a.aimSeed);
@@ -1077,12 +1087,7 @@ void think(Actor& a,float dt){
         }
         return;
     }
-    if((a.timer-=dt)<=0 && sense.m_bStimulationFull && world->visible(muzzle,p) && attack(a,p,dt,impact)){
-        if(hypotf(impact.x-p.x,impact.z-p.z)<18 && impact.y<p.y+16 && world->visible(muzzle,impact)){
-            s.health=std::max(0,s.health-7);s.hurt=.25f;
-            if(!s.health)s.failed=true;
-        }
-    }
+    if((a.timer-=dt)<=0 && sense.m_bStimulationFull && world->visible(muzzle,p))engage(a,p,dt);
 }
 }
 #include "patrol_runtime.inc"
@@ -1152,7 +1157,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
     }
     s.scene=scene;s.sinceShot=10;s.health=100;s.gun=1;s.hint="";
     char magic[4];
-    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && (magic[3]<'A' || magic[3]>'L')))return false;
+    if(!fread(magic,4,1,f) || memcmp(magic,"EVT",3) || magic[3]<'2' || (magic[3]>'9' && (magic[3]<'A' || magic[3]>'M')))return false;
     unsigned gunCount=magic[3]>='I'?5:magic[3]>='6'?4:2;
     if(fread(guns,sizeof(Gun),gunCount,f)!=gunCount)return false;
     if(magic[3]>='H')for(unsigned j=0;j<gunCount;j++){
@@ -1265,7 +1270,7 @@ bool begin(FILE* f,int scene,walk::Collision& map,float* camera,script::Entry en
             if(timed || t.m_fSendDelay>0)scheduled.push_back(objects.size());
         }
         if(magic[3]>='G' && !strcmp(h.type,"AINode") && !readText(f,o.useObject))return false;
-        if(magic[3]>='L' && !strcmp(h.type,"AINode") && !tactics::read(f,h))return false;
+        if(magic[3]>='L' && !strcmp(h.type,"AINode") && !tactics::read(f,h,magic[3]>='M'))return false;
         if(!strcmp(h.type,"Alarm")){
             unsigned char usable;
             if(magic[3]<'G' || h.count>1 || !fread(&usable,1,1,f) || usable>1)return false;

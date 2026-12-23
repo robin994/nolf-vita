@@ -9,15 +9,35 @@ import rez
 from objects import objects
 
 
+# These indices are shared by the guard and its RightHand socket.
+COVER_CLIPS=('1stgucv','1stgucv-1stgucolnew','1stgucv-1stgucornew',
+             '1stgucol-1stgucvnew','1stgucor-1stgucvnew',
+             '1stguaicolnew','1stguaicornew','1stguficolnew','1stguficornew',
+             '1crgd-1crguaiov','1crguaiov-1crgd','1crguaiov','1crgufiov')
+
+
+def write_clip(anim,times,frames):
+    if len(times)==1:
+        # A static aiming pose has only the key at time zero.
+        times=[0,1]
+        frames=frames.repeat(2,axis=0)
+    anim.write(struct.pack('<I',len(times)))
+    anim.write(struct.pack('<%dI'%len(times),*times))
+    anim.write(frames.astype('<f4').tobytes())
+
+
 def actors(index, out):
     from poses import Skeleton
     import numpy as np
     base=Skeleton(rez.read(index['CHARS/MODELS/BASEMODEL.ABC']))
+    # Transition lengths drive the actor movement on the server.
+    for slot,ms in ((1,650),(2,700),(3,650),(4,700),(9,450),(10,450)):
+        if base.clips[COVER_CLIPS[slot]][0][-1]!=ms:raise ValueError(COVER_CLIPS[slot])
     names=['OVERCOATAGENT_ACTION','UNITYCOUNCIL_ACTION','MALEBYSTANDER_CASUAL',
            'MOROCCANAGENT_ACTION','WALTHER','DRAGUNOV','FEMALEBYSTANDER_ACTION','MALEBYSTANDER_STYLE6','S&W','DELISLE','MALEBYSTANDER_STYLE4','UNITYAGENT_ACTION',
            'BARRET','COIN','DECAY','LIGHTER','CODEDEC','CODEDEC2','CAMERADIS','BUCKLEZIP','SPEARGUN','FROGMAN_ACTION']
     with (out/'cast.bin').open('wb') as f, (out/'poses.bin').open('wb') as anim:
-        anim.write(b'ABCB')
+        anim.write(b'ABCC')
         for actor in names:
             weapon=actor in ('WALTHER','DRAGUNOV','S&W','DELISLE','BARRET','COIN','DECAY','LIGHTER','CODEDEC','CODEDEC2','CAMERADIS','BUCKLEZIP','SPEARGUN')
             if weapon:
@@ -35,7 +55,7 @@ def actors(index, out):
                     prefix='2' if actor.startswith('OVERCOAT') else '1'
                     clips=[prefix+s for s in ('stguai','strugd','stgufi')]
             if actor in ('OVERCOATAGENT_ACTION','MOROCCANAGENT_ACTION','FROGMAN_ACTION'):clips.append('dt')
-            if actor=='MOROCCANAGENT_ACTION':clips.append('1crguai')
+            if actor=='MOROCCANAGENT_ACTION':clips.extend(('1crguai',*COVER_CLIPS))
             src=rez.read(index[path])
             skeleton=Skeleton(src)
             bindings=[]
@@ -54,9 +74,7 @@ def actors(index, out):
                 times=bank.clips[clip][0]
                 frames=bank.sample(clip,bindings)
                 if not np.isfinite(frames).all():raise ValueError(clip)
-                anim.write(struct.pack('<I',len(times)))
-                anim.write(struct.pack('<%dI'%len(times),*times))
-                anim.write(frames.astype('<f4').tobytes())
+                write_clip(anim,times,frames)
         # Bake the RightHand socket onto each hostile's matching keyframes.
         for actor,gun,prefix in [('OVERCOATAGENT_ACTION','DRAGUNOV','2'),('MOROCCANAGENT_ACTION','WALTHER','1'),('FROGMAN_ACTION','SPEARGUN','1')]:
             src=rez.read(index['CHARS/MODELS/'+actor+'.ABC'])
@@ -77,13 +95,11 @@ def actors(index, out):
             points[:3]=np.array(list(struct.iter_unpack('<3f12x',blob[20:20+24*nv]))).T
             anim.write(struct.pack('<I',nv))
             held=[prefix+s for s in ('stguai','strugd','stgufi')]
-            if gun=='WALTHER':held.append('1crguai')
+            if gun=='WALTHER':held.extend(('1crguai',*COVER_CLIPS))
             for clip in held:
                 times=base.clips[clip][0]
                 frames=base.matrices(clip)[bone]@local@points
-                anim.write(struct.pack('<I',len(times)))
-                anim.write(struct.pack('<%dI'%len(times),*times))
-                anim.write(frames[:,:3].transpose(0,2,1).astype('<f4').tobytes())
+                write_clip(anim,times,frames[:,:3].transpose(0,2,1))
         spear=model.convert(rez.read(index['GUNS/PROJECTILES/MODELS/SPEAR.ABC']))
         nv,a,b=struct.unpack_from('<III',spear,8)
         f.write(spear[8:8+12+24*nv+2*(a+b)])
@@ -155,7 +171,8 @@ def logic(index,out):
     # The five GOTY brains share the same cover and vantage intervals.
     intervals=[]
     for field in ('CoverCoverTime','CoverCoverTimeRandom','CoverUncoverTime',
-                  'CoverUncoverTimeRandom','VantageAttackTime','VantageAttackTimeRandom'):
+                  'CoverUncoverTimeRandom','VantageAttackTime','VantageAttackTimeRandom',
+                  'CoverReactionTime'):
         values=set(map(float,re.findall(r'(?im)^AttackFrom'+field+r'\s*=\s*([\d.]+)',attributes)))
         if len(values)!=1:raise ValueError(field)
         intervals.append(values.pop())
@@ -194,7 +211,7 @@ def logic(index,out):
         data=rez.read(index['WORLDS/'+level+'.DAT'])
         with (out/(level+'.evt')).open('wb') as f:
             guns=weapons(index,generic)
-            f.write(b'EVTL'+guns[4:]+bytes(loadouts[level]) if generic else guns)
+            f.write(b'EVTM'+guns[4:]+bytes(loadouts[level]) if generic else guns)
             placed=list(objects(data))
             if generic:
                 ai_doors=[o['Name'].lower().encode('latin1') for o in placed
@@ -340,7 +357,9 @@ def logic(index,out):
                                     o[kind+'Fov'],o['Ignore'+kind+'Dir']))
                                 keyframes.text(f,o[kind+'ThreatRadiusReaction'].strip().lower())
                                 keyframes.text(f,o[kind+'DamageCmd'].strip().lower())
-                            f.write(struct.pack('<7f',o['CoverTimeout'],*intervals))
+                            # Designers roll a node by 180 degrees to step left.
+                            f.write(struct.pack('<2f',o['Rotation'][0],o['Rotation'][2]))
+                            f.write(struct.pack('<8f',o['CoverTimeout'],*intervals))
                             keyframes.text(f,o['CoverTimeoutCmd'].strip().lower())
                     if tag=='ZipHook':
                         f.write(struct.pack('<4f',*(d*scale for d,scale in zip(hook,o['Scale'])),speed))

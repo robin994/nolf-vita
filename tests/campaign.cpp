@@ -150,6 +150,117 @@ static void scanner_contract(){
     assert(c.disabled && c.m_eState!=c.eStateDetected);
 }
 
+// Authored cover nodes of M05S03. The guard starts on the node and the
+// player stands in front of it, so only the cover strategy moves the guard.
+static void cover_steps(walk::Collision& map,float* camera,float dt){
+    using State=mission::CoverState;
+    auto& s=mission::s;
+    const float saved[]={camera[0],camera[1],camera[2],camera[3]};
+    int health=s.health,serial=0;
+    // Yaw points along the cover. side is the PC right vector: a rolled
+    // node steps to the opposite side of its yaw.
+    struct {const char* node;walk::Point pos;float yaw;int side,model;} cases[]={
+        {"1cover3",{7520,160,2496},.158825f,1,3},
+        {"1cover1",{7520,160,2976},2.949606f,-1,3},
+        {"4cover18",{8192,160,3840},0,0,3},
+        {"1cover1",{7520,160,2976},2.949606f,-1,0},
+    };
+    for(auto& test:cases)for(int offset:test.side?std::vector<int>{0}:std::vector<int>{-60,60}){
+        float fx=sinf(test.yaw),fz=cosf(test.yaw);
+        camera[0]=test.pos.x+fx*350+fz*offset;camera[1]=test.pos.y;camera[2]=test.pos.z+fz*350-fx*offset;
+        auto here=test.pos;map.placeHuman(here,45);
+        std::string name="step"+std::to_string(++serial);
+        s.actors.push_back({name,here,here,test.model,2});
+        auto index=s.actors.size()-1;
+        script::receive(name.c_str(),"targetplayer");
+        script::receive(name.c_str(),("attackfromcover dest="+std::string(test.node)).c_str());
+        float side=test.side?test.side:offset<0?-1.f:1.f;
+        int cycles=0,last=State::eCovered;
+        float peak=0;
+        for(int i=0;i<int(40/dt) && cycles<3;i++){
+            s.health=100000;s.failed=false;
+            mission::frame(dt,0,false,false,false,false);
+            auto& a=s.actors[index];
+            assert(a.tactic.node>=0);
+            if(!a.tactic.path.arrived)continue;
+            a.tactic.elapsed=0; // keep the node past its 15 second limit
+            auto& c=a.tactic.cover;
+            assert(c.corner() && !a.tactic.duck);
+            float x=a.pos.x-test.pos.x,z=a.pos.z-test.pos.z;
+            float out=(x*fz-z*fx)*side;
+            peak=std::max(peak,out);
+            mission::client::publish(s.actors);
+            auto& e=mission::client::entities()[index];
+            if(test.model!=3)assert(e.motion==-1);
+            if(c.m_eState!=last){
+                if(c.m_eState==State::eUncovered){
+                    // The movement tables end 45.3 and 51.4 units away.
+                    assert(fabsf(out-(c.right?45.3f:51.4f))<2.5f);
+                    if(test.model==3)assert(e.motion==10+c.right || e.motion==12+c.right);
+                }
+                if(c.m_eState==State::eUncovering && test.model==3)assert(e.motion==6+c.right);
+                if(c.m_eState==State::eCovering && test.model==3)assert(e.motion==8+c.right);
+                if(c.m_eState==State::eCovered){
+                    ++cycles;
+                    assert(hypotf(x,z)<2.5f);
+                    if(test.model==3)assert(e.motion==5);
+                }
+                last=c.m_eState;
+            }
+        }
+        fprintf(stderr,"%s side %+.0f model %d dt %.3f: %d cycles, step %.1f\n",test.node,side,test.model,dt,cycles,peak);
+        assert(cycles==3);
+        script::receive(name.c_str(),"remove");mission::frame(dt,0,false,false,false,false);
+    }
+    // Blind fire stays crouched, covers itself to reload and never moves.
+    walk::Point here{8608,32,2272};map.placeHuman(here,45);
+    camera[0]=here.x+350*sinf(5.187119f);camera[1]=32;camera[2]=here.z+350*cosf(5.187119f);
+    s.actors.push_back({"blind",here,here,3,2});
+    auto index=s.actors.size()-1;
+    script::receive("blind","targetplayer");
+    script::receive("blind","attackfromcover dest=2cover2");
+    mission::frame(dt,0,false,false,false,false);
+    s.actors[index].tactic.cover.kind=State::Blind;
+    unsigned seen=0;
+    for(int i=0;i<int(12/dt);i++){
+        s.health=100000;s.failed=false;
+        mission::frame(dt,0,false,false,false,false);
+        auto& a=s.actors[index];
+        if(a.tactic.node<0 || a.tactic.cover.kind!=State::Blind)break;
+        if(!a.tactic.path.arrived)continue;
+        assert(a.tactic.duck && hypotf(a.pos.x-8608,a.pos.z-2272)<2.5f);
+        mission::client::publish(s.actors);
+        seen|=1u<<mission::client::entities()[index].motion;
+    }
+    assert((seen&(1u<<4)) && (seen&(1u<<14)) && (seen&(1u<<15)) && (seen&(1u<<16)) && (seen&(1u<<17)));
+    assert(s.actors[index].burst.rounds<10 || s.actors[index].burst.reserve!=40);
+    // A shot passing nearby keeps the guard covered. A distant one does not.
+    for(float miss:{40.f,400.f}){
+        // A guard cannot request the node it already holds.
+        script::receive("blind","idle");
+        script::receive("blind","attackfromcover dest=2cover2");
+        mission::frame(dt,0,false,false,false,false);
+        for(int i=0;i<int(4/dt);i++){
+            auto p=s.actors[index].pos;
+            s.lastFire.fTime=s.time;s.lastFire.nWeaponId=0;
+            s.lastFire.vFiredPos={p.x-500,p.y,p.z+miss};
+            s.lastFire.vImpactPos={p.x+500,p.y,p.z+miss};
+            s.health=100000;s.failed=false;
+            mission::frame(dt,0,false,false,false,false);
+            auto& t=s.actors[index].tactic;
+            if(miss<100 && t.path.arrived)assert(t.cover.m_eState==State::eCovered);
+            if(t.open)break;
+        }
+        fprintf(stderr,"Shot at %.0f units: open %d\n",miss,s.actors[index].tactic.open);
+        assert(s.actors[index].tactic.open==(miss>100));
+    }
+    script::receive("blind","remove");mission::frame(dt,0,false,false,false,false);
+    s.lastFire.nWeaponId=-1;
+    s.health=health;s.failed=false;
+    std::copy(saved,saved+4,camera);
+    fprintf(stderr,"Corner steps, blind fire and suppression verified at dt %.3f\n",dt);
+}
+
 static void device_actions(const std::string& dir,walk::Collision& map){
     auto f=tmpfile();
     assert(f);
@@ -165,7 +276,7 @@ static void device_actions(const std::string& dir,walk::Collision& map){
     unsigned char header[173];
     f=fopen((dir+"M10S01.evt").c_str(),"rb");
     assert(f && fread(header,sizeof header,1,f));fclose(f);
-    assert(!memcmp(header,"EVTL",4));
+    assert(!memcmp(header,"EVTM",4));
     header[169]&=15; // Device fixture excludes the mandatory underwater loadout.
     {
         f=tmpfile();
@@ -687,6 +798,9 @@ int main(){
             script::receive("cover_b","attackfromcover dest=2cover2");
             tick();
             assert(!firstGuard.hp && second.tactic.node==reserved);
+            assert(camera[0]==x && camera[1]==y && camera[2]==z);
+            script::receive("cover_b","remove");tick();
+            for(float dt:{1.f/60,.125f})cover_steps(map,camera,dt);
             assert(camera[0]==x && camera[1]==y && camera[2]==z);
         }
         if(path.find("M06S03")!=std::string::npos){

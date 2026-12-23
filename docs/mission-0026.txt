@@ -1,0 +1,54 @@
+00.26 · Passi laterali, tiro alla cieca e soppressione
+
+La gestione delle coperture esegue CAIHumanStrategyCover::Update e le tabelle
+di movimento della pistola estratte dai sorgenti PC, con la correzione P5
+sull'ultimo campione. La guardia esce dall'angolo in 0,65 secondi a sinistra
+o 0,70 a destra, per 51 e 45 unità, e rientra sul nodo. Il passo stimato di
+48 unità della 00.25 è rimosso. Se un nodo offre più modalità, la scelta è
+casuale come in GetRandomCoverStrategy. Le reazioni a danno, distanza e
+scadenza valgono solo al coperto. Dopo l'ultimo colpo la guardia si ripara.
+
+Un colpo del giocatore passato a meno di 100 unità nell'ultimo mezzo secondo
+trattiene la guardia al coperto, o la fa rientrare dopo 0,25 secondi. Il
+controllo è quello di CAI::UpdateTarget. Nei 19 nodi con BlindFire la guardia
+può sparare accovacciata sopra il riparo con precisione 0,25.
+
+Orientamento dei nodi
+EVTM aggiunge beccheggio e rollio ai nodi tattici. Nei DAT molti nodi sono
+ruotati di 180 gradi per indicare il lato di uscita. Fino alla 00.25 contava
+solo l'imbardata. Dei 326 nodi a senso unico interessati nelle scene
+esaminate, 251 hanno campo libero soltanto dal lato calcolato ora e 2 soltanto
+da quello precedente. I nodi a due vie seguono CAINode::Setup, che ricava
+l'imbardata con acos e perde il segno. I nodi rivolti verso -X, 34 su 137,
+risultano quindi rivolti verso +X e accettano minacce dal lato opposto
+rispetto alla 00.25. È il comportamento dei sorgenti PC e non è stato provato
+in gioco.
+
+Pose
+ABCC contiene 13 clip in più per la guardia con la Walther. Il convertitore
+legge le traslazioni di AnimBindings: 44 e -46 unità per mira e sparo agli
+angoli. Senza, il modello appariva staccato dal volume che riceve i colpi.
+Le altre pose non cambiano.
+
+Limiti
+Rotolate trattate come passi. Accovacciata con comparsa ancora senza
+animazione di passaggio. Tabelle e durate della pistola usate anche per la
+guardia con il Dragunov, che mantiene le pose precedenti. Mancano il tiro di
+chi è al coperto ma scoperto di fianco, gli oggetti di copertura, l'aumento
+dei punti vita e il limite di tre tentativi.
+
+Prove host
+Su tre nodi di M05S03 (1cover3, 1cover1 con rollio, 4cover18 a due vie) ogni
+guardia completa tre cicli a passo di 1/60 e 1/8 di secondo, dal lato giusto e
+senza deriva dal nodo. Verificati anche tiro alla cieca, ricarica al coperto,
+colpi a 40 e 400 unità e continuità fra passo e mira. Il tiro alla cieca è
+forzato su 2cover2. Sono attori di test con il giocatore spostato davanti al
+nodo, senza progressione manuale.
+
+./test.sh completato con ASan e UBSan, 26 mesh e 106 clip verificate.
+Release ATTRIBUTE2=12, PROFILE e NOLF_VERIFY disattivati. Eseguibile e
+3014 file aggiornati verificati nel profilo isolato di Vita3K. Il tour ha
+caricato 61 scene uniche con loaded=1, active=1 e gl=0. Restano 1591
+messaggi Unhandled EXC_BAD_ACCESS, come nella 00.25. Tour disattivato. Le
+nuove pose sono state controllate su immagini generate dai dati convertiti,
+non nel gioco. Nessuna prova manuale, su console o profilazione.
