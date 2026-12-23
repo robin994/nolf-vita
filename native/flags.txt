@@ -1,0 +1,46 @@
+# Opzioni di ogni file originale (una per riga; # commento)
+-nostdlibinc
+-mcpu=cortex-a9
+-mfpu=neon
+-mfloat-abi=hard
+-O2
+-gline-tables-only
+-gdwarf-4
+-fms-compatibility-version=12
+-fms-extensions
+-fgnuc-version=4.2.1
+-U_MSC_VER
+-std=gnu++14
+# comportamenti su cui il codice del 2000 conta e che clang tratterebbe da indefiniti
+-fno-strict-aliasing
+-fno-delete-null-pointer-checks
+-fno-strict-float-cast-overflow
+-fno-strict-return
+-fno-finite-loops
+-fwrapv
+-ffp-contract=off
+-fno-builtin-memset_pattern16
+# niente di ciò che richiede il runtime MSVC
+-fno-threadsafe-statics
+-fno-operator-names
+-fno-stack-protector
+-mno-stack-arg-probe
+-fno-exceptions
+-fsigned-char
+-fno-short-enums
+-w
+-Werror=return-type
+-Wno-address-of-temporary
+-Wno-c++11-narrowing
+-Wno-writable-strings
+-ferror-limit=0
+-DWIN32
+-D_WINDOWS
+-DNDEBUG
+-DNO_PRAGMA_LIBS
+-DNO_EXCEPTIONS
+-DNOLFSRC_MODERN
+-DNOLFSRC_VITA
+-DNOLF2SRC_VITA
+-fno-rtti
+-Wno-invalid-token-paste

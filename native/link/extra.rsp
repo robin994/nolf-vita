@@ -1,0 +1,3 @@
+# Alias in piu' del port (stessa sintassi di aliases.rsp)
+/ALTERNATENAME:?Update@CNetMgrView@@QAEXPADMH@Z=?Update@CNetMgr@@QAEXPADMH@Z
+/ALTERNATENAME:?Update@CServerMgrView@@QAEIIM@Z=?Update@CServerMgr@@QAEIJM@Z

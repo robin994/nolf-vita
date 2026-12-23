@@ -1,0 +1,4 @@
+// <new> per il codice originale (vedi vita_compat.h); per il resto quello del compilatore.
+#if __has_include(<bits/c++config.h>)
+#include_next <new>
+#endif

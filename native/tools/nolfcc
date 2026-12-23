@@ -1,0 +1,20 @@
+#!/bin/bash
+# Compila una sorgente originale in un oggetto ELF per Vita conservando l'ABI
+# C++ di MSVC (nomi, vtable, distruttori, layout), su cui si basano gli alias e
+# le vtable del motore ricostruito. Il frontend lavora per Windows-on-ARM,
+# ottimizzatore e backend per arm-none-eabihf: le convenzioni di chiamata
+# hard-float coincidono. Le funzioni inline diventano weak, così restano
+# nell'oggetto anche quando ogni chiamata è stata espansa: gli alias le citano.
+# Gli accessi alla memoria diventano "align 1": il gioco legge e scrive float a indirizzi
+# qualsiasi (pacchetti, file), che un PC accetta e vldr/vstr/ldrd/ldm sull'ARM vero no.
+# Tranne i float che un profilo ha visto sempre allineati (align.py).
+#   nolfcc OUT.o SOURCE FLAGS...
+set -eo pipefail
+out=$1 src=$2; shift 2
+llvm=${NOLF_LLVM:-/opt/homebrew/opt/llvm@18/bin}
+"$llvm/clang++" -target thumbv7-pc-windows-msvc -Xclang -disable-llvm-passes ${NOLF_PROF:+-finstrument-functions-after-inlining} -S -emit-llvm -MD -MF "$out.d" -MT "$out" "$@" "$src" -o - \
+ | python3 -I "${0%/*}/dtor_trap.py" \
+ | sed -E '/ (load|store) atomic /!{/^  (%[^ ]+ = (tail )?load|store) /s/, align [0-9]+/, align 1/;}; /@llvm\.mem(cpy|move|set)/s/ align [0-9]+ / align 1 /g; s/ align [0-9]+ dereferenceable/ align 1 dereferenceable/g; s/^target triple.*/target triple = "thumbv7-none-unknown-eabihf"/; s/^(target datalayout = ".*)m:w/\1m:e/; s/^(\$.* = comdat) .*/\1 any/; /^!llvm.linker.options/d; /^define/s/ linkonce_odr / weak_odr /; /^@"\?\?_7/s/ (linkonce|weak)_odr / weak /' \
+ | python3 -I "${0%/*}/align.py" \
+ | "$llvm/clang++" -target thumbv7-none-eabihf -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -O2 -ffp-contract=off \
+     -mllvm -arm-load-store-opt=false -ffunction-sections -fdata-sections ${NOLF_PROF:+-finstrument-functions-after-inlining} -w -x ir - -c -o "$out"
