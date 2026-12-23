@@ -188,7 +188,10 @@ static SHORT Axis(unsigned char v, bool flip)
 	int n = ((int)v - 128) * 256; if (flip) n = -n - 1;
 	return (SHORT)(n > 32767 ? 32767 : n < -32768 ? -32768 : n);
 }
-// Copione per le prove: pad.txt, righe "da_ms a_ms pulsanti_hex lx ly rx ry" (stick 0..255)
+// Copione per le prove: pad.txt, righe "da_ms a_ms pulsanti_hex lx ly rx ry" (stick 0..255).
+// L'orologio parte quando il gioco legge i comandi e sta fermo mentre carica o scrive uno scatto,
+// cosi' nessuna pressione si perde. Il bit 80000000 chiede uno scatto (render/vitagl_device.cpp).
+volatile unsigned nolf_shot_now;
 static void Script(SceCtrlData& c)
 {
 	struct Row { unsigned from, to, buttons, a[4]; };
@@ -200,8 +203,12 @@ static void Script(SceCtrlData& c)
 			fclose(f);
 		}
 	}
-	unsigned t = (unsigned)(sceKernelGetProcessTimeWide() / 1000);
-	for (auto& r : rows) if (t >= r.from && t < r.to) { c.buttons |= r.buttons; c.lx = r.a[0]; c.ly = r.a[1]; c.rx = r.a[2]; c.ry = r.a[3]; }
+	if (rows.empty()) return;
+	static SceUInt64 last; static unsigned us; SceUInt64 now = sceKernelGetProcessTimeWide();
+	if (last) us += now - last > 100000 ? 100000 : (unsigned)(now - last);
+	last = now; unsigned t = us / 1000;
+	for (auto& r : rows) if (t >= r.from && t < r.to) {
+		if (r.buttons & 0x80000000) { r.to = 0; nolf_shot_now = 1; continue; } c.buttons |= r.buttons; c.lx = r.a[0]; c.ly = r.a[1]; c.rx = r.a[2]; c.ry = r.a[3]; }
 }
 DWORD WINAPI nolf_XInputGetState(DWORD user, XPad* out)
 {

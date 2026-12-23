@@ -35,7 +35,7 @@
   [
    "Stabilità della campagna",
    "fatto",
-   "131 minuti e 553.000 fotogrammi nell'emulatore senza crash né blocchi"
+   "131 minuti e 553.000 fotogrammi nell'emulatore senza crash né blocchi. Con la build test3: 65 livelli su 65 senza crash"
   ],
   [
    "Partita giocata da una persona",
@@ -46,6 +46,11 @@
    "Console reale",
    "in corso",
    "Con la build attuale: campagna automatica completa sulla Vita, 65 livelli su 65, senza crash né blocchi; salvataggio, ricarica e uscita provati"
+  ],
+  [
+   "Menu e HUD per lo schermo della Vita",
+   "in corso",
+   "Menu originali con il testo ingrandito. HUD originale ingrandita e semitrasparente. Tre cursori in Options, Interface: 200, 60 e 120; con 100, 100 e 100 tornano le misure originali."
   ]
  ],
  "aperti": [
@@ -76,6 +81,18 @@
   ]
  ],
  "problemi": [
+  [
+   "23 dic",
+   "Crash aprendo Options, Display in un'installazione pulita",
+   "Risolto",
+   "Il gioco cercava i file .ren di Windows, che sulla Vita non servono: la lista dei renderer restava vuota. Ora usa quello interno. Verificato sulla console. Il pacchetto test2 ha ancora questo difetto, il test3 no"
+  ],
+  [
+   "23 dic",
+   "Testi tagliati nei menu ingranditi",
+   "Risolto",
+   "I riquadri restavano alla misura originale mentre il testo cresceva. Ora crescono insieme, e un testo che non entra usa un carattere più piccolo. Le pagine Interface, Jukebox e Controller, prive di sfondo, ora usano quello di una pagina originale"
+  ],
   [
    "23 dic",
    "Una luce animata poteva cambiare mentre l'altro thread la leggeva",
@@ -237,12 +254,24 @@
    "fatto"
   ],
   [
+   "Pacchetto test3 per i tester",
+   "fatto"
+  ],
+  [
    "Installazione del VPK con LiveArea sulla console",
    "da fare"
   ],
   [
    "Partita completa sulla console",
    "in corso"
+  ],
+  [
+   "Edizioni localizzate del gioco",
+   "da fare"
+  ],
+  [
+   "Selettore delle armi con la levetta, opzionale",
+   "da fare"
   ]
  ],
  "prove": {

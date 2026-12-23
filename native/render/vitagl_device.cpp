@@ -66,7 +66,7 @@ static void Flush(); static void NextBuffer(); static volatile unsigned s_nGLErr
 static std::map<uint32_t, std::map<int, unsigned>> s_TexBytes;   // solo per la riga "memoria" del registro
 static unsigned TexTotal() { unsigned n = 0; for (auto& t : s_TexBytes) for (auto& l : t.second) n += l.second; return n; }
 
-extern "C" { unsigned nolf_same; }
+extern "C" { unsigned nolf_same; extern volatile unsigned nolf_shot_now; }
 static unsigned s_Sub[6];   // aggiornamenti di texture: numero, pixel, us; riletture: numero, us
 static void Shot()
 {
@@ -78,7 +78,8 @@ static void Shot()
     }
     s_nFrames++;
     SceUInt64 now = sceKernelGetProcessTimeWide();
-    if (s_nEvery <= 0 || now - s_Last < (SceUInt64)(s_nEvery * 1000000)) return;
+    if (nolf_shot_now) nolf_shot_now = 0;   // chiesto dal copione
+    else if (s_nEvery <= 0 || now - s_Last < (SceUInt64)(s_nEvery * 1000000)) return;
     static int s_nTot; s_nTot += s_nFrames; if (s_nMode != 1 || s_nShot % 50 == 0) {
     nolf_log_stat("shot %02d: %d fotogrammi in %u ms, errore GL %x, primitive %u in %u disegni, vertici %u texture %u clear %u", s_nShot, s_nFrames, (unsigned)((now - s_Last) / 1000), s_nGLError, s_nBegin, s_nDraws, s_nVerts, s_nTex, s_nClear);
     nolf_al_dump(); nolf_corse_dump();
@@ -108,9 +109,12 @@ static void Shot()
     char name[32]; snprintf(name, sizeof(name), "shot%02d.bmp", s_nShot++ % 40);
     if (FILE* f = fopen(name, "wb"))
     {
-        uint8_t hd[54] = { 'B', 'M' }; uint32_t v[] = { 54 + 480 * 272 * 3u, 0, 54, 40, 480, 272, 1 | 24 << 16 };
+        const int d = s_nMode == 3 ? 1 : 2, W = w / d, H = h / d;   // 3: a piena risoluzione
+        uint8_t hd[54] = { 'B', 'M' }; uint32_t v[] = { 54 + W * H * 3u, 0, 54, 40, (uint32_t)W, (uint32_t)H, 1 | 24 << 16 };
         memcpy(hd + 2, v, sizeof(v)); fwrite(hd, 1, 54, f);
-        for (int y = 0; y < h; y += 2) { uint8_t row[1440]; for (int x = 0; x < 480; x++) { uint8_t* q = p + (y * w + x * 2) * 4; row[x*3] = q[2]; row[x*3+1] = q[1]; row[x*3+2] = q[0]; } fwrite(row, 1, 1440, f); }
+        uint8_t* o = p;   // le righe compattate sul posto, poi una scrittura sola
+        for (int y = 0; y < h; y += d) for (int x = 0; x < W; x++, o += 3) { const uint8_t* q = p + (y * w + x * d) * 4; const uint8_t r = q[0], g = q[1], b = q[2]; o[0] = b; o[1] = g; o[2] = r; }
+        fwrite(p, 1, o - p, f);
         fclose(f);
     }
     free(p);

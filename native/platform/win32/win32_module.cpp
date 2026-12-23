@@ -7,6 +7,11 @@
 // SRes.dll, and of the PC executable for the main module). No code from a
 // PE file is ever run.
 
+#include <psp2/apputil.h>
+#include <psp2/system_param.h>
+#include <mutex>
+#include <string>
+#include <unordered_map>
 #include <windows.h>
 
 #include <ctype.h>
@@ -518,6 +523,133 @@ static char ToCp1252(uint16_t c)
 	return '?';
 }
 
+extern "C" unsigned nolf_cp1252_to_unicode(unsigned c)
+{
+	return c >= 0x80 && c < 0xA0 ? s_Cp1252High[c - 0x80] : c;
+}
+
+// --- The game's language
+// The texts of a language other than the data's own: lang/<code>.dll in the
+// data folder (the CRes.dll of a localized edition of the game) first, then
+// <code>.txt from there or from the package (UTF-8, one text a line: the
+// number, a tab, the text with \n and \\); what neither has stays as it is.
+static char s_szLanguage[8] = "en";
+static Module* s_LangModule;
+static std::unordered_map<UINT, std::string> s_LangText;
+static std::mutex s_LangLock;
+
+static void ReadLanguageFile(const char* path)
+{
+	FILE* f = fopen(path, "rb");
+	if (!f)
+		return;
+	std::string in, out;
+	char buf[4096];
+	for (size_t n; (n = fread(buf, 1, sizeof(buf), f)) > 0; )
+		in.append(buf, n);
+	fclose(f);
+	in.push_back('\n');
+	for (size_t i = 0; i < in.size(); )
+	{
+		size_t end = in.find('\n', i), tab = in.find('\t', i);
+		if (tab < end && isdigit((unsigned char)in[i]))
+		{
+			out.clear();
+			for (size_t p = tab + 1; p < end; ++p)
+			{
+				unsigned c = (unsigned char)in[p];
+				if (c == '\r')
+					continue;
+				if (c == '\\' && p + 1 < end)
+				{
+					c = (unsigned char)in[++p];
+					out.push_back(c == 'n' ? '\n' : c == 't' ? '\t' : (char)c);
+					continue;
+				}
+				int more = c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+				if (more)
+				{
+					c &= more == 2 ? 0x0F : 0x1F;
+					while (more-- && p + 1 < end)
+						c = c << 6 | ((unsigned char)in[++p] & 0x3F);
+				}
+				out.push_back(ToCp1252((uint16_t)c));
+			}
+			s_LangText[(UINT)atoi(in.c_str() + i)] = out;
+		}
+		i = end + 1;
+	}
+}
+
+extern "C" const char* nolf_language() { return s_szLanguage; }
+
+extern "C" void nolf_language_set(const char* code)
+{
+	std::lock_guard<std::mutex> lock(s_LangLock);
+	if (!code || !*code || !strcasecmp(code, "auto"))
+	{
+		SceAppUtilInitParam ip; SceAppUtilBootParam bp;
+		memset(&ip, 0, sizeof(ip)); memset(&bp, 0, sizeof(bp));
+		sceAppUtilInit(&ip, &bp);	// already up: an error, harmless
+		int lang = SCE_SYSTEM_PARAM_LANG_ENGLISH_US;
+		sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_LANG, &lang);
+		code = lang == SCE_SYSTEM_PARAM_LANG_ITALIAN ? "it" : lang == SCE_SYSTEM_PARAM_LANG_FRENCH ? "fr" :
+			lang == SCE_SYSTEM_PARAM_LANG_GERMAN ? "de" : lang == SCE_SYSTEM_PARAM_LANG_SPANISH ? "es" : "en";
+	}
+	if (!strcasecmp(code, s_szLanguage))
+		return;
+	snprintf(s_szLanguage, sizeof(s_szLanguage), "%s", code);
+	s_LangText.clear();
+	if (s_LangModule)
+	{
+		FreePE(s_LangModule);
+		free(s_LangModule);
+		s_LangModule = NULL;
+	}
+	if (!strcasecmp(code, "en"))
+		return;
+	char path[64];
+	snprintf(path, sizeof(path), "app0:lang/%s.txt", code);
+	ReadLanguageFile(path);
+	snprintf(path, sizeof(path), "lang/%s.txt", code);
+	ReadLanguageFile(path);
+	snprintf(path, sizeof(path), "lang/%s.dll", code);
+	if (FILE* f = fopen(path, "rb"))
+	{
+		fclose(f);
+		Module* m = (Module*)calloc(1, sizeof(Module));
+		if (m)
+		{
+			m->magic = MODULE_MAGIC;
+			strncpy(m->path, path, sizeof(m->path) - 1);
+			if (LoadPE(m, path)) s_LangModule = m;
+			else free(m);
+		}
+	}
+	nolf_log("lingua: %s, %d testi%s", code, (int)s_LangText.size(), s_LangModule ? " e la CRes.dll dell'edizione localizzata" : "");
+}
+
+static int ModuleString(const Module* m, UINT id, LPSTR out, int size);
+
+// 0: the language has no text of its own for it
+static int LanguageString(UINT id, LPSTR out, int size)
+{
+	std::lock_guard<std::mutex> lock(s_LangLock);
+	// IDS_GAME_LANGUAGE and the keys that answer yes and no are the program's
+	if (id >= 3763 && id <= 3765)
+		return 0;
+	if (s_LangModule && id < 31000)
+		if (int n = ModuleString(s_LangModule, id, out, size))
+			return n;
+	auto it = s_LangText.find(id);
+	if (it == s_LangText.end())
+		return 0;
+	int n = (int)it->second.size() < size - 1 ? (int)it->second.size() : size - 1;
+	memcpy(out, it->second.data(), n);
+	out[n] = 0;
+	return n;
+}
+
 extern "C" {
 
 HRSRC WINAPI FindResourceA(HMODULE h, LPCSTR name, LPCSTR type)
@@ -558,6 +690,11 @@ int WINAPI LoadStringA(HINSTANCE h, UINT id, LPSTR out, int size)
 	if (!out || size <= 0)
 		return 0;
 	out[0] = 0;
+	Module* m = ResourceModule(h);
+	// CRes.dll's texts only: SRes.dll numbers its own
+	if ((!s_LangText.empty() || s_LangModule) && m && !m->builtin && !strncasecmp(BaseName(m->path), "cres", 4))
+		if (int n = LanguageString(id, out, size))
+			return n;
 	if (id >= 31000 && id < 32000)
 	{
 		for (const auto& r : s_ModernStrings)
@@ -565,7 +702,13 @@ int WINAPI LoadStringA(HINSTANCE h, UINT id, LPSTR out, int size)
 				return snprintf(out, size, "%s", r.text) < size ? (int)strlen(out) : size - 1;
 		return 0;
 	}
-	Module* m = ResourceModule(h);
+	return ModuleString(m, id, out, size);
+}
+
+} // extern "C"
+
+static int ModuleString(const Module* m, UINT id, LPSTR out, int size)
+{
 	// A string table block holds 16 strings: block id/16 + 1, RT_STRING (6)
 	const uint8_t* e = FindData(m, MAKEINTRESOURCE((id >> 4) + 1), MAKEINTRESOURCE(6));
 	if (!e)
@@ -594,6 +737,8 @@ int WINAPI LoadStringA(HINSTANCE h, UINT id, LPSTR out, int size)
 	out[copy] = 0;
 	return copy;
 }
+
+extern "C" {
 
 bool nolf_find_message(HMODULE h, DWORD id, char* out, size_t size)
 {

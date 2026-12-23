@@ -139,9 +139,11 @@ static void LogExit()
 // motore legga la configurazione: l'ultimo "Antialiasing" di autoexec.cfg o di
 // args.txt vale per tutta l'esecuzione.
 extern "C" { int nolf_msaa, nolf_render_thread = 2; }   // "+RenderThread": 0 tutto sul principale, 1 vitaGL a parte, 2 la scena e vitaGL a parte, 3 la scena e vitaGL ognuna sul suo
+extern "C" void nolf_language_set(const char* code);
 static void ReadMsaa()
 {
 	static const char* const s_aFiles[] = { "autoexec.cfg", "args.txt" };
+	char szLanguage[8] = "auto";
 	for (const char* pName : s_aFiles)
 	{
 		FILE* f = fopen(pName, "r");
@@ -156,8 +158,14 @@ static void ReadMsaa()
 					int n = atoi(p + 13 + strspn(p + 13, "\" "));
 					nolf_msaa = n >= 4 ? 4 : n >= 2 ? 2 : 0;
 				}
+				else if ((*p == '"' || *p == '+') && !strncasecmp(p + 1, "GameLanguage", 12))
+				{
+					p += 13 + strspn(p + 13, "\" ");
+					snprintf(szLanguage, sizeof(szLanguage), "%.*s", (int)strcspn(p, "\" \r\n"), p);
+				}
 		fclose(f);
 	}
+	nolf_language_set(szLanguage);
 }
 
 int main(int, char**)

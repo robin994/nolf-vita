@@ -92,3 +92,7 @@
 	{ 31612, "Put the controller's buttons back as they were. The keyboard and mouse are left as they are." },
 	{ 31613, "Restore the controller's default buttons?" },
 	{ 31614, "Enter, left-click or A: set a control. Delete, right-click or X: clear the controls." },
+	{ 31700, "Menu text size" },
+	{ 31701, "How large the menus' text is drawn. 100 is the original size." },
+	{ 31702, "HUD opacity" },
+	{ 31703, "How solid the HUD displays are drawn. 100 is the original look." },
