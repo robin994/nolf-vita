@@ -236,6 +236,12 @@
    "Riquadri magenta attorno ai caratteri",
    "Risolto",
    "Il colore di sfondo dei caratteri ora è trasparente."
+  ],
+  [
+   "24 dic",
+   "Lampi della torcia",
+   "Risolto",
+   "Il gioco cambiava a caso il colore della luce a ogni fotogramma: da vicino lampeggiava fino al 17% dello schermo. Ora la luce è stabile: sulla console zero lampi in 1200 fotogrammi. Torcia su croce giù, mirino su L, munizioni su croce su."
   ]
  ],
  "piano": [
@@ -276,7 +282,7 @@
    "fatto"
   ],
   [
-   "Pacchetto test4 con le lingue",
+   "Pacchetto test5 con lingue, torcia stabile e nuovi tasti",
    "fatto"
   ],
   [

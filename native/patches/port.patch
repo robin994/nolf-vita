@@ -1484,6 +1484,24 @@ index bcf682d..bad0fb2 100644
      AddFixedControl(m_pDescription,DescriptionPos,LTFALSE);
  
  
+diff --git a/game/ClientShellDLL/FlashLight.cpp b/game/ClientShellDLL/FlashLight.cpp
+index 2187068..050c7fd 100644
+--- a/game/ClientShellDLL/FlashLight.cpp
++++ b/game/ClientShellDLL/FlashLight.cpp
+@@ -254,7 +254,13 @@ void CFlashLight::Update()
+ 
+     g_pLTClient->SetLightRadius(m_hLight, fLightRadius);
+ 
++#ifdef NOLFSRC_VITA
++	// The middle of the original's ranges, steady: a new colour every frame,
++	// at 60 a second, showed as flashes over any surface close by.
++    LTVector vColor(245.0f, 245.0f, 217.5f);
++#else
+     LTVector vColor = LTVector(GetRandom(235.0f, 255.0f), GetRandom(235.0f, 255.0f), GetRandom(200.0f, 235.0f));;
++#endif
+     LTVector vLightColor = vColor / 255.0f;
+ 
+     g_pLTClient->SetLightColor(m_hLight, vLightColor.x, vLightColor.y, vLightColor.z);
 diff --git a/game/ClientShellDLL/FolderAdvDisplay.cpp b/game/ClientShellDLL/FolderAdvDisplay.cpp
 index f8c8eef..cf1f42d 100644
 --- a/game/ClientShellDLL/FolderAdvDisplay.cpp
@@ -4700,25 +4718,26 @@ index 8ccb260..2d893e8 100644
  	return FOLDER_ID_MAIN;
  }
 diff --git a/modern/cshell/p7_pad.cpp b/modern/cshell/p7_pad.cpp
-index dee45f0..15c988d 100644
+index dee45f0..e07004e 100644
 --- a/modern/cshell/p7_pad.cpp
 +++ b/modern/cshell/p7_pad.cpp
-@@ -359,6 +359,28 @@ void P7Pad_InitVars()
+@@ -359,6 +359,29 @@ void P7Pad_InitVars()
  
  void P7Pad_ApplyDefaultBindings()
  {
 +#ifdef NOLFSRC_VITA
 +	// The data's defctrls.cfg is the retail one, with no controller in it.
 +	// The Vita has no bumpers: they are the two halves of the rear touch pad,
-+	// easily touched by accident, so only one is bound, to something harmless.
++	// easily touched by accident, so they are left free. One zoom button is
++	// enough: ToggleZoom goes in a step, and out after the last one.
 +	static const char* const s_Vita[][2] =
 +	{
-+		{ "Right Trigger", "Fire" },		{ "Left Trigger", "NextAmmo" },
++		{ "Right Trigger", "Fire" },		{ "Left Trigger", "ToggleZoom" },
 +		{ "A Button", "Jump" },				{ "B Button", "Duck" },
 +		{ "X Button", "Activate" },			{ "Y Button", "Reload" },
 +		{ "D-Pad Right", "NextWeapon" },	{ "D-Pad Left", "PrevWeapon" },
-+		{ "D-Pad Up", "ZoomIn" },			{ "D-Pad Down", "ZoomOut" },
-+		{ "Back", "Mission" },				{ "Left Bumper", "FlashLight" },
++		{ "D-Pad Up", "NextAmmo" },			{ "D-Pad Down", "FlashLight" },
++		{ "Back", "Mission" },
 +	};
 +	g_pLTClient->RunConsoleString("enabledevice \"##gamepad\"");
 +	for (int i = 0; i < (int)(sizeof(s_Vita) / sizeof(s_Vita[0])); i++)
@@ -4732,7 +4751,7 @@ index dee45f0..15c988d 100644
  	FILE* pFile = fopen("defctrls.cfg", "r");
  	char  szLine[256];
  
-@@ -379,6 +401,24 @@ void P7Pad_ApplyDefaultBindings()
+@@ -379,6 +402,48 @@ void P7Pad_ApplyDefaultBindings()
  	fclose(pFile);
  }
  
@@ -4741,23 +4760,47 @@ index dee45f0..15c988d 100644
 +// defaults; one the player has set is left alone.
 +void P7Pad_EnsureBindings()
 +{
++	// The layout of the builds up to test 4 for these four buttons; changed
++	// once, and only where all of them are still as they were.
++	static const char* const s_Old[4][3] =
++	{
++		{ "Left Trigger", "NextAmmo", "ToggleZoom" },	{ "D-Pad Up", "ZoomIn", "NextAmmo" },
++		{ "D-Pad Down", "ZoomOut", "FlashLight" },		{ "Left Bumper", "FlashLight", "" },
++	};
 +	DeviceBinding* pBindings = g_pLTClient->GetDeviceBindings(DEVICETYPE_JOYSTICK);
 +	bool bAny = false;
++	int nOld = 0;
 +
 +	for (DeviceBinding* p = pBindings; p; p = p->pNext)
 +		if (!_stricmp(p->strDeviceName, "##gamepad") && p->pActionHead && p->pActionHead->strActionName[0])
++		{
 +			bAny = true;
++			for (int i = 0; i < 4; i++)
++				if (!_stricmp(p->strTriggerName, s_Old[i][0]) && !_stricmp(p->pActionHead->strActionName, s_Old[i][1]))
++					nOld++;
++		}
 +	if (pBindings)
 +		g_pLTClient->FreeDeviceBindings(pBindings);
 +	if (!bAny)
 +		P7Pad_ApplyDefaultBindings();
++	if (GetConsoleInt("PadLayout", 0) >= 2)
++		return;
++	if (bAny && nOld == 4)
++		for (int i = 0; i < 4; i++)
++		{
++			char szCmd[160];
++			sprintf(szCmd, "rangebind \"##gamepad\" \"%s\" 0 0 \"%s\"", s_Old[i][0], s_Old[i][2]);
++			g_pLTClient->RunConsoleString(szCmd);
++		}
++	WriteConsoleInt("PadLayout", 2);
++	g_pLTClient->WriteConfigFile("autoexec.cfg");
 +}
 +#endif
 +
  void P7Pad_RestoreDefaultBindings()
  {
  	DeviceBinding* pBindings = g_pLTClient->GetDeviceBindings(DEVICETYPE_JOYSTICK);
-@@ -485,8 +525,14 @@ bool P7Pad_GetMove(float* pRight, float* pForward)
+@@ -485,8 +550,14 @@ bool P7Pad_GetMove(float* pRight, float* pForward)
  	return true;
  }
  
@@ -4772,7 +4815,7 @@ index dee45f0..15c988d 100644
  	const float c_fOctant = 0.3827f;		// sin(22.5 degrees)
  	bool bRun;
  
-@@ -547,3 +593,149 @@ void P7Pad_SetCapture(bool bCapture)
+@@ -547,3 +618,149 @@ void P7Pad_SetCapture(bool bCapture)
  {
  	s_bCapture = bCapture;
  }
@@ -5734,7 +5777,7 @@ index 7bf9692..efd6b26 100644
  // ---- the screen as pixels ------------------------------------------------------------
  
 diff --git a/modern/render/mr_effects.cpp b/modern/render/mr_effects.cpp
-index b68e9e9..80bbeb4 100644
+index b68e9e9..4662bfb 100644
 --- a/modern/render/mr_effects.cpp
 +++ b/modern/render/mr_effects.cpp
 @@ -9,6 +9,7 @@
@@ -5745,7 +5788,76 @@ index b68e9e9..80bbeb4 100644
  
  #define FLAG_UNSIGNED            0x2     // poly grid: heights are unsigned
  #define FLAG_ENVIRONMENTMAPONLY  0x20
-@@ -450,6 +451,99 @@ static const MRCustomDrawVtbl g_CustomDrawVtbl = {
+@@ -392,6 +393,56 @@ static void mr_ApplyCanvasState(MRCustomDraw* pThis, uint32_t nState)
+     }
+ }
+ 
++#ifdef NOLFSRC_VITA
++// A polygon that starts on the camera's own plane (the flashlight's beam,
++// a tracer) has vertices at w = 0, give or take the rounding: the console
++// drops its triangles or not as the view turns, and the beam flashed. Cut
++// here, just short of the near plane; false: nothing of it is in front.
++static bool s_bCanvasClose;             // in the camera's space already
++static bool mr_CutAtNear(const uint8_t*& pVerts, uint32_t& nVerts, uint8_t* pOut)
++{
++    const MRCamera& cam = g_Frame.m_Cam;
++    const float fNear = cam.m_fNear * 0.9f;
++    float z[100];
++    bool bCut = false;
++    for (uint32_t i = 0; i < nVerts; i++)
++    {
++        LTVector p;
++        memcpy(&p, pVerts + i * 0x20, sizeof(p));
++        z[i] = (p.x - cam.m_Pos.x) * cam.m_R[0][2] + (p.y - cam.m_Pos.y) * cam.m_R[1][2] +
++               (p.z - cam.m_Pos.z) * cam.m_R[2][2] - fNear;
++        bCut |= z[i] < 0.0f;
++    }
++    if (!bCut)
++        return true;
++    uint32_t n = 0;
++    for (uint32_t i = 0; i < nVerts; i++)
++    {
++        uint32_t j = i + 1 < nVerts ? i + 1 : 0;
++        const uint8_t *a = pVerts + i * 0x20, *b = pVerts + j * 0x20;
++        if (z[i] >= 0.0f && n < 101)
++            memcpy(pOut + n++ * 0x20, a, 0x20);
++        if ((z[i] >= 0.0f) != (z[j] >= 0.0f) && n < 101)
++        {
++            float t = z[i] / (z[i] - z[j]);
++            uint8_t* o = pOut + n++ * 0x20;
++            memcpy(o, a, 0x20);
++            static const uint8_t floats[5] = { 0, 4, 8, 0x18, 0x1c };
++            for (uint8_t f : floats)
++            {
++                float fA = rd<float>(a, f), fV = fA + (rd<float>(b, f) - fA) * t;
++                memcpy(o + f, &fV, 4);
++            }
++            for (int k = 0x10; k < 0x14; k++)
++                o[k] = (uint8_t)(a[k] + (b[k] - a[k]) * t);
++        }
++    }
++    pVerts = pOut;
++    nVerts = n;
++    return n >= 3;
++}
++#endif
++
+ static LTRESULT __thiscall cd_DrawPrimitive(MRCustomDraw* pThis, const void* pVerts, uint32_t nVerts, uint32_t nFlags)
+ {
+     (void)pThis; (void)nFlags;
+@@ -399,6 +450,11 @@ static LTRESULT __thiscall cd_DrawPrimitive(MRCustomDraw* pThis, const void* pVe
+         return 1;                       // LT_ERROR
+     // LTVertex: m_Vec, m_RHW, colour (b,g,r,a), specular, tu, tv -- 0x20 bytes.
+     const uint8_t* v = (const uint8_t*)pVerts;
++#ifdef NOLFSRC_VITA
++    uint8_t cut[101 * 0x20];
++    if (!s_bCanvasClose && !mr_CutAtNear(v, nVerts, cut))
++        return 0;
++#endif
+     rd_Begin(RD_TRIANGLE_FAN);
+     for (uint32_t i = 0; i < nVerts; i++, v += 0x20)
+     {
+@@ -450,6 +506,99 @@ static const MRCustomDrawVtbl g_CustomDrawVtbl = {
  
  typedef void (*CanvasDrawFn)(MRCustomDraw* pDraw, LTObject* hObj, void* pUser);
  
@@ -5845,11 +5957,12 @@ index b68e9e9..80bbeb4 100644
  // CanvasDrawMgr::DrawCanvas: the default states (InitStates), the game's
  // function, then everything put back.
  void mr_DrawCanvas(LTObject* pObj)
-@@ -470,6 +564,11 @@ void mr_DrawCanvas(LTObject* pObj)
+@@ -470,6 +619,12 @@ void mr_DrawCanvas(LTObject* pObj)
      for (uint32_t i = 0; i < LTRS_COUNT; i++)
          mr_ApplyCanvasState(&draw, i);
      rd_PushAttrib(RD_ATTR_DEPTH);
 +#ifdef NOLFSRC_VITA
++    s_bCanvasClose = state.m_bClose;
 +    if (const MRSnap* S = mr_SnapOf(pObj))
 +        mr_PlayCanvas(&draw, S->m_pOps);
 +    else
@@ -5857,7 +5970,7 @@ index b68e9e9..80bbeb4 100644
      fn(&draw, pObj, rd<void*>(pObj, 0x1ac));
      rd_PopAttrib();
  }
-@@ -478,3 +577,92 @@ bool mr_CanvasIsSolid(LTObject* pObj)
+@@ -478,3 +633,92 @@ bool mr_CanvasIsSolid(LTObject* pObj)
  {
      return (rd<uint16_t>(pObj, 0x180) & CF_SOLIDCANVAS) != 0;
  }
@@ -5951,7 +6064,7 @@ index b68e9e9..80bbeb4 100644
 +}
 +#endif
 diff --git a/modern/render/mr_lightmap.cpp b/modern/render/mr_lightmap.cpp
-index a9cfe91..bd8a39d 100644
+index a9cfe91..6795e3f 100644
 --- a/modern/render/mr_lightmap.cpp
 +++ b/modern/render/mr_lightmap.cpp
 @@ -213,7 +213,8 @@ static bool mr_ComposePolyLM(MainWorld* pWorld, WorldPoly* pPoly, uint16_t* pAcc
@@ -6016,7 +6129,97 @@ index a9cfe91..bd8a39d 100644
          pAtlas->m_bDirty = false;
          pAtlas->m_DirtyY0 = pAtlas->m_nSize;
          pAtlas->m_DirtyY1 = 0;
-@@ -518,6 +547,19 @@ void mr_LightPolyLM(MRContext* pContext, WorldPoly* pPoly, const MRWorldLight* p
+@@ -430,44 +459,75 @@ void mr_FreeLightmaps(MRContext* pContext)
+     pContext->m_nPolyLMs = 0;
+ }
+ 
+-// The polys lit last frame get their plain lightmaps back; those still lit
+-// are lit again as they draw.
++// The polys lit last frame hold old light: each is lit again, or gets its
++// plain lightmap back, as it next draws. Not all of them here: a world
++// model's polys draw after the world's upload, which sent them to the GPU
++// plain and lit a moment later, and the console's GPU, still drawing the
++// frame before from the same texture, showed doors go dark.
+ static void mr_RestoreLitPolys(MRContext* pContext)
+ {
+-    uint16_t texels[LM_MAXTEXELS];
++    uint32_t n = 0;
+     for (uint32_t i = 0; i < pContext->m_nLitPolys; i++)
+     {
+         WorldPoly* pPoly = pContext->m_pLitPolys[i];
+         MRPolyLM* pLM = (MRPolyLM*)pPoly->m_pLMPage;
+         if (!pLM)
+             continue;
++        if (!pLM->m_bLit && !pLM->m_bStale)
++        {
++            pLM->m_bListed = false;
++            continue;
++        }
+         pLM->m_bLit = false;
+-        if (mr_ComposePolyLM(pContext->m_pWorld, pPoly, texels))
+-            mr_StorePolyLM(pLM, pPoly->m_LMWidth, pPoly->m_LMHeight, texels);
++        pLM->m_bStale = true;
++        pContext->m_pLitPolys[n++] = pPoly;
+     }
+-    pContext->m_nLitPolys = 0;
++    pContext->m_nLitPolys = n;
+ }
+ 
+-// r_LightData (docs/world.md C.6): the poly's lightmap with the lights
+-// added, per texel at its world position, over its atlas texels until
+-// mr_RestoreLitPolys.
+-void mr_LightPolyLM(MRContext* pContext, WorldPoly* pPoly, const MRWorldLight* pLights,
+-                     uint32_t nLights)
++void mr_RestorePolyLM(MRContext* pContext, WorldPoly* pPoly)
+ {
+-    MRPolyLM* pLM = (MRPolyLM*)pPoly->m_pLMPage;
+     uint16_t texels[LM_MAXTEXELS];
+-    if (!pLM || !nLights || pLM->m_bLit || !mr_ComposePolyLM(pContext->m_pWorld, pPoly, texels))
++    MRPolyLM* pLM = (MRPolyLM*)pPoly->m_pLMPage;
++    if (!pLM || !pLM->m_bStale)
+         return;
++    pLM->m_bStale = false;              // off the list at the next frame
++    if (mr_ComposePolyLM(pContext->m_pWorld, pPoly, texels))
++        mr_StorePolyLM(pLM, pPoly->m_LMWidth, pPoly->m_LMHeight, texels);
++}
++
++// Onto the list, unless it is there from an earlier frame.
++static bool mr_ListLitPoly(MRContext* pContext, MRPolyLM* pLM, WorldPoly* pPoly)
++{
++    if (pLM->m_bListed)
++        return true;
+     if (pContext->m_nLitPolys == pContext->m_nLitAlloc)
+     {
+         uint32_t n = pContext->m_nLitAlloc ? pContext->m_nLitAlloc * 2 : 256;
+         WorldPoly** p = (WorldPoly**)realloc(pContext->m_pLitPolys, n * sizeof(WorldPoly*));
+         if (!p)
+-            return;
++            return false;
+         pContext->m_pLitPolys = p;
+         pContext->m_nLitAlloc = n;
+     }
+     pContext->m_pLitPolys[pContext->m_nLitPolys++] = pPoly;
++    pLM->m_bListed = true;
++    return true;
++}
++
++// r_LightData (docs/world.md C.6): the poly's lightmap with the lights
++// added, per texel at its world position, over its atlas texels until
++// mr_RestoreLitPolys.
++void mr_LightPolyLM(MRContext* pContext, WorldPoly* pPoly, const MRWorldLight* pLights,
++                     uint32_t nLights)
++{
++    MRPolyLM* pLM = (MRPolyLM*)pPoly->m_pLMPage;
++    uint16_t texels[LM_MAXTEXELS];
++    if (!pLM || !nLights || pLM->m_bLit || !mr_ComposePolyLM(pContext->m_pWorld, pPoly, texels))
++        return;
++    if (!mr_ListLitPoly(pContext, pLM, pPoly))
++        return;
++    pLM->m_bStale = false;
+     pLM->m_bLit = true;
+ 
+     LTVector P, Q;
+@@ -518,6 +578,19 @@ void mr_LightPolyLM(MRContext* pContext, WorldPoly* pPoly, const MRWorldLight* p
      mr_StorePolyLM(pLM, w, h, texels);
  }
  
@@ -6036,7 +6239,7 @@ index a9cfe91..bd8a39d 100644
  void mr_UploadLightmaps(MRContext* pContext)
  {
      mr_UploadAtlases(pContext);
-@@ -531,6 +573,13 @@ void mr_UpdateLightmaps(MRContext* pContext)
+@@ -531,6 +604,13 @@ void mr_UpdateLightmaps(MRContext* pContext)
      MainWorld* pWorld = pContext->m_pWorld;
      uint16_t texels[LM_MAXTEXELS];
      mr_RestoreLitPolys(pContext);
@@ -7363,7 +7566,7 @@ index af6ba15..1ffc95b 100644
      rd_FrontFaceFlip(false);
      rd_Disable(RD_SCISSOR_TEST);
 diff --git a/modern/render/mr_scene.cpp b/modern/render/mr_scene.cpp
-index 8c12a52..fc09528 100644
+index 8c12a52..e59f8c0 100644
 --- a/modern/render/mr_scene.cpp
 +++ b/modern/render/mr_scene.cpp
 @@ -17,10 +17,29 @@
@@ -7674,7 +7877,7 @@ index 8c12a52..fc09528 100644
      bool bLightmaps = g_Frame.m_bLightmaps;
      mr_SetupWorldLights(pBack);
      mr_SetupPan(!pBack);
-@@ -757,6 +981,14 @@ static void mr_FlushPolys(const float* pTint, uint8_t nAlpha, const LTMatrix* pB
+@@ -757,8 +981,16 @@ static void mr_FlushPolys(const float* pTint, uint8_t nAlpha, const LTMatrix* pB
          g_vPolyCam = c;
      if (bLightmaps)
      {
@@ -7687,11 +7890,17 @@ index 8c12a52..fc09528 100644
 +                mr_UpdatePolyLM(g_Frame.m_pContext, g_pDrawList[i].m_pPoly);
 +#endif
          MRWorldLight lights[MR_MAXWORLDLIGHTS];
-         for (uint32_t i = 0; g_nWLights && i < g_nDrawList; i++)
+-        for (uint32_t i = 0; g_nWLights && i < g_nDrawList; i++)
++        for (uint32_t i = 0; (g_nWLights || g_Frame.m_pContext->m_nLitPolys) && i < g_nDrawList; i++)
          {
-@@ -768,7 +1000,9 @@ static void mr_FlushPolys(const float* pTint, uint8_t nAlpha, const LTMatrix* pB
+             WorldPoly* pPoly = g_pDrawList[i].m_pPoly;
+             MRTexture* pTex = g_pDrawList[i].m_pTex;
+@@ -767,8 +999,12 @@ static void mr_FlushPolys(const float* pTint, uint8_t nAlpha, const LTMatrix* pB
+             uint32_t n = mr_PolyLights(pPoly, lights);
              if (n)
                  mr_LightPolyLM(g_Frame.m_pContext, pPoly, lights, n);
++            else
++                mr_RestorePolyLM(g_Frame.m_pContext, pPoly);
          }
 +        MR_LAP(12);
          mr_UploadLightmaps(g_Frame.m_pContext);
@@ -7699,7 +7908,7 @@ index 8c12a52..fc09528 100644
      }
      mr_ForgetBindings();
      mr_BeginUnits(bLightmaps);
-@@ -777,6 +1011,9 @@ static void mr_FlushPolys(const float* pTint, uint8_t nAlpha, const LTMatrix* pB
+@@ -777,6 +1013,9 @@ static void mr_FlushPolys(const float* pTint, uint8_t nAlpha, const LTMatrix* pB
          mr_SetBaseTexture(g_pDrawList[i].m_pTex);
          mr_DrawPoly(g_pDrawList[i].m_pPoly, g_pDrawList[i].m_pTex, bLightmaps, pTint, nAlpha);
      }
@@ -7709,7 +7918,7 @@ index 8c12a52..fc09528 100644
      mr_EndUnits();
      g_nDrawList = 0;
      g_nWLights = 0;
-@@ -793,7 +1030,7 @@ static void mr_FlushPolys(const float* pTint, uint8_t nAlpha, const LTMatrix* pB
+@@ -793,7 +1032,7 @@ static void mr_FlushPolys(const float* pTint, uint8_t nAlpha, const LTMatrix* pB
  bool mr_FlagsDraw(LTObject* pObj)
  {
      uint32_t nFlags = pObj->m_Flags;
@@ -7718,7 +7927,7 @@ index 8c12a52..fc09528 100644
          return (nFlags & FLAG_VISIBLE) != 0;
      if (nFlags & FLAG_REALLYCLOSE)
          return false;
-@@ -813,6 +1050,19 @@ bool mr_ShouldDraw(LTObject* pObj)
+@@ -813,6 +1052,19 @@ bool mr_ShouldDraw(LTObject* pObj)
      return mr_FlagsDraw(pObj);
  }
  
@@ -7738,7 +7947,7 @@ index 8c12a52..fc09528 100644
  static void mr_ProcessAttachments(LTObject* pObj, uint32_t nDepth)
  {
      if (nDepth > 32)
-@@ -821,20 +1071,21 @@ static void mr_ProcessAttachments(LTObject* pObj, uint32_t nDepth)
+@@ -821,20 +1073,21 @@ static void mr_ProcessAttachments(LTObject* pObj, uint32_t nDepth)
      {
          // The engine places the child at its attachment point.
          LTObject* pChild = g.pStruct->ProcessAttachment(pObj, a);
@@ -7764,7 +7973,7 @@ index 8c12a52..fc09528 100644
      if (pObj->m_pAttachments)
          mr_ProcessAttachments(pObj, 0);
  }
-@@ -882,23 +1133,146 @@ static void cb_AddObjects(LTLink* pHead, LTObject*** ppArray, int* pnCount)
+@@ -882,23 +1135,146 @@ static void cb_AddObjects(LTLink* pHead, LTObject*** ppArray, int* pnCount)
  }
  
  // r_ProcessLeaf: the leaf's poly grids and its polygons.
@@ -7914,7 +8123,7 @@ index 8c12a52..fc09528 100644
  }
  
  static LTBOOL cb_PortalTest(void* pUserPortal)
-@@ -1072,7 +1446,8 @@ static WorldPoly* mr_IntersectNode(Node* pNode, LTVector vFrom, LTVector vTo, in
+@@ -1072,7 +1448,8 @@ static WorldPoly* mr_IntersectNode(Node* pNode, LTVector vFrom, LTVector vTo, in
  // a sky poly?
  bool mr_SeesSky(const LTVector& vFrom, const LTVector& vRay)
  {
@@ -7924,7 +8133,7 @@ index 8c12a52..fc09528 100644
      WorldBsp* pMain = pWorld ? mr_FindBsp(pWorld, WORLDINFO_MAINWORLD) : NULL;
      if (!pMain || !pMain->m_RootNode)
          return false;
-@@ -1085,7 +1460,8 @@ bool mr_SeesSky(const LTVector& vFrom, const LTVector& vRay)
+@@ -1085,7 +1462,8 @@ bool mr_SeesSky(const LTVector& vFrom, const LTVector& vRay)
  // tree); the extents' diagonal if that is not set.
  float mr_WorldSize(void)
  {
@@ -7934,7 +8143,7 @@ index 8c12a52..fc09528 100644
      if (!pWorld)
          return 0.0f;
      float f;
-@@ -1211,6 +1587,9 @@ void mr_DrawTranslucentWorldModel(LTObject* pObj)
+@@ -1211,6 +1589,9 @@ void mr_DrawTranslucentWorldModel(LTObject* pObj)
      LTVector vCam = mr_ToLocal(pWM->m_BackTransform, g_Frame.m_Cam.m_Pos);
      mr_ForgetBindings();
      mr_DrawBspBackToFront((Node*)pBsp->m_RootNode, vCam, tint, pObj->m_ColorA, 0);
@@ -7944,7 +8153,7 @@ index 8c12a52..fc09528 100644
      rd_PopMatrix();
      mr_ObjectFog(pObj, false);
      rd_PopAttrib();
-@@ -1307,6 +1686,9 @@ static void mr_DrawSky(SceneDesc* pScene, MainWorld* pWorld)
+@@ -1307,6 +1688,9 @@ static void mr_DrawSky(SceneDesc* pScene, MainWorld* pWorld)
              mr_DrawSkyObject(pObj);
          }
      }
@@ -7954,7 +8163,7 @@ index 8c12a52..fc09528 100644
      rd_PopAttrib();
      mr_LoadCamera(&g_Frame.m_Cam);
  }
-@@ -1388,9 +1770,44 @@ static void mr_SetFPUPrecision24()
+@@ -1388,9 +1772,44 @@ static void mr_SetFPUPrecision24()
  // from.
  void mr_FullDrawScene(void)
  {
@@ -7999,7 +8208,7 @@ index 8c12a52..fc09528 100644
      if (pContext)
      {
          mr_IncrementFrameCode(pContext);
-@@ -1417,6 +1834,11 @@ void mr_FullDrawScene(void)
+@@ -1417,6 +1836,11 @@ void mr_FullDrawScene(void)
              req.m_PortalTest = cb_PortalTest;
              req.m_NodeFilter = cb_NodeFilter;
              mw_DoVisQuery(pWorld, &req);
@@ -8011,7 +8220,7 @@ index 8c12a52..fc09528 100644
          }
          else
              mr_VisitAll(pWorld);
-@@ -1431,6 +1853,17 @@ void mr_FullDrawScene(void)
+@@ -1431,6 +1855,17 @@ void mr_FullDrawScene(void)
          }
      }
  
@@ -8029,7 +8238,7 @@ index 8c12a52..fc09528 100644
      // Draw it.
      mr_LoadCamera(&g_Frame.m_Cam);
      rd_Disable(RD_BLEND);
-@@ -1466,11 +1899,36 @@ void mr_FullDrawScene(void)
+@@ -1466,11 +1901,36 @@ void mr_FullDrawScene(void)
      {
          if (g_Frame.m_bLightmaps && !g_Frame.m_bPortalView)
              mr_UpdateLightmaps(pContext);
@@ -8066,7 +8275,7 @@ index 8c12a52..fc09528 100644
  LTBOOL mr_RenderScene(SceneDesc* pScene)
  {
      mr_SetFPUPrecision24();
-@@ -1486,25 +1944,25 @@ LTBOOL mr_RenderScene(SceneDesc* pScene)
+@@ -1486,25 +1946,25 @@ LTBOOL mr_RenderScene(SceneDesc* pScene)
      MRContext* pContext = pScene->m_DrawMode == DRAWMODE_NORMAL ? (MRContext*)pScene->m_pRenderContext : NULL;
      if (pScene->m_DrawMode == DRAWMODE_NORMAL && (!pContext || !pContext->m_pWorld))
          return 0;
@@ -8105,23 +8314,23 @@ index 8c12a52..fc09528 100644
      mr_BeginPortals();
  
      rd_PushAttrib(RD_ATTR_ALL);
-@@ -1516,7 +1974,15 @@ LTBOOL mr_RenderScene(SceneDesc* pScene)
+@@ -1516,7 +1976,15 @@ LTBOOL mr_RenderScene(SceneDesc* pScene)
      rd_MatrixMode(RD_MODELVIEW);
      rd_PushMatrix();
  
 +#ifdef NOLFSRC_VITA
 +    unsigned nUs = nolf_us();
-     mr_FullDrawScene();
++    mr_FullDrawScene();
 +    nolf_prof[1] += nolf_us() - nUs;
 +    if (pContext && !g_pCollected)
 +        nolf_server_join();
 +#else
-+    mr_FullDrawScene();
+     mr_FullDrawScene();
 +#endif
  
      rd_MatrixMode(RD_MODELVIEW);
      rd_PopMatrix();
-@@ -1532,8 +1998,378 @@ LTBOOL mr_RenderScene(SceneDesc* pScene)
+@@ -1532,8 +2000,378 @@ LTBOOL mr_RenderScene(SceneDesc* pScene)
      rd_Viewport(g_Frame.m_Cam.m_nViewX, g_Frame.m_Cam.m_nViewY, g_Frame.m_Cam.m_nViewW, g_Frame.m_Cam.m_nViewH);
      mr_ScreenPasses(pScene);
      rd_PopAttrib();
@@ -8892,7 +9101,7 @@ index 4c8c1a6..18fd241 100644
  
  #endif
 diff --git a/modern/render/mrscene.h b/modern/render/mrscene.h
-index af633e2..67dad97 100644
+index af633e2..291225b 100644
 --- a/modern/render/mrscene.h
 +++ b/modern/render/mrscene.h
 @@ -41,6 +41,10 @@ struct MRLMAtlas {
@@ -8906,7 +9115,16 @@ index af633e2..67dad97 100644
      MRLMAtlas* m_pNext;
  };
  
-@@ -72,12 +76,20 @@ struct MRContext {
+@@ -50,6 +54,8 @@ struct MRPolyLM {
+     MRLMAtlas* m_pAtlas;
+     uint16_t    m_X, m_Y;               // the lightmap's first texel (inside its border)
+     bool        m_bLit;                 // holds dynamic light this frame
++    bool        m_bStale;               // holds an earlier frame's, until it is drawn again
++    bool        m_bListed;              // in MRContext::m_pLitPolys
+ };
+ 
+ // A dynamic light as a BSP's polys see it: in that BSP's own space.
+@@ -72,12 +78,21 @@ struct MRContext {
      uint32_t    m_nContextGen;          // device the atlases were made on
      WorldPoly** m_pLitPolys;            // polys whose atlas texels hold dynamic light
      uint32_t    m_nLitPolys, m_nLitAlloc;
@@ -8924,10 +9142,11 @@ index af633e2..67dad97 100644
 +#ifdef NOLFSRC_VITA
 +void mr_UpdatePolyLM(MRContext* pContext, WorldPoly* pPoly);
 +#endif
++void mr_RestorePolyLM(MRContext* pContext, WorldPoly* pPoly);   // its plain lightmap back, if stale
  void mr_LightPolyLM(MRContext* pContext, WorldPoly* pPoly, const MRWorldLight* pLights,
                       uint32_t nLights);
  LMAnim* mr_FindLMAnim(MainWorld* pWorld, const char* pName);
-@@ -116,6 +128,20 @@ struct MRFrame {
+@@ -116,6 +131,20 @@ struct MRFrame {
      LTPlane     m_ClipPlane;
  };
  extern MRFrame g_Frame;
@@ -8948,7 +9167,7 @@ index af633e2..67dad97 100644
  
  // The camera's projection and view; its depth into the depth buffer's
  // MR_CLOSE_DEPTH..1, the front kept for what really-close objects have
-@@ -127,6 +153,10 @@ void mr_InverseAffine(LTMatrix* pOut, const LTMatrix& M);
+@@ -127,6 +156,10 @@ void mr_InverseAffine(LTMatrix* pOut, const LTMatrix& M);
  void mr_RotationMatrix(const LTRotation& q, float m[3][3]);
  void mr_SetupFrustum(MRCamera* pCam);
  void mr_FullDrawScene(void);
@@ -8959,7 +9178,7 @@ index af633e2..67dad97 100644
  bool mr_SphereVisible(const LTVector& c, float r);
  bool mr_ShouldDraw(LTObject* pObj);
  bool mr_FlagsDraw(LTObject* pObj);
-@@ -148,6 +178,14 @@ float mr_WorldSize(void);
+@@ -148,6 +181,14 @@ float mr_WorldSize(void);
  void mr_BeginPortals(void);
  bool mr_QueuePortal(WorldPoly* pPoly, WorldModelInstance* pWM);
  void mr_DrawPortals(void);
