@@ -1,0 +1,66 @@
+31008	Filtro de texturas
+31009	Cómo se filtran las texturas: ninguno, bilineal, trilineal o anisotrópico, que mantiene más nítidas las superficies lejanas.
+31010	Ninguno
+31011	Trilineal
+31012	Anisotrópico 2x
+31013	Anisotrópico 4x
+31014	Anisotrópico 8x
+31015	Anisotrópico 16x
+31016	Bilineal
+31017	Antialiasing
+31030	Límite de imágenes
+31031	Mantiene el juego a las 60 imágenes por segundo de la pantalla: más estable y con menos gasto de batería.
+31032	Suaviza los bordes de los objetos 3D (MSAA). Tiene efecto la próxima vez que inicies el juego.
+31200	Interfaz
+31201	Tamaño del HUD, idioma, escenas y aspecto del menú principal
+31202	INTERFAZ
+31203	Tamaño del HUD
+31204	El tamaño de los indicadores de salud, blindaje, munición y demás
+31205	Límite de imágenes
+31206	El máximo de imágenes por segundo.
+31209	Contador de imágenes
+31210	Muestra las imágenes por segundo abajo a la izquierda
+31211	Formato de escenas
+31212	Añade bandas negras durante las escenas, creadas para el formato 4:3
+31213	4:3
+31214	Pantalla completa
+31215	Fondo del menú
+31216	Usa la imagen del menú de la Game of the Year o la original
+31217	Game of the Year
+31218	Original
+31219	Pulsa un botón para continuar.
+31400	Cambio rápido de arma
+31401	Arma siguiente y anterior cambian de arma al instante, sin confirmar.
+31402	Zoom por pasos
+31404	Alternar agacharse
+31405	Pulsa una vez para agacharte y otra para levantarte, en lugar de mantener el botón.
+31600	Mando
+31601	Configura el mando: velocidad de la vista, dirección y zonas muertas.
+31602	MANDO
+31603	Velocidad de vista
+31604	La rapidez con que el stick derecho gira la vista.
+31605	Invertir vista
+31606	Stick derecho hacia arriba para mirar abajo.
+31607	Zona muerta vista
+31608	Cuánto se mueve el stick derecho antes de girar la vista.
+31609	Zona muerta andar
+31610	Cuánto se mueve el stick izquierdo antes de andar.
+31611	Restaurar mando
+31612	Restaura los botones del mando. El teclado y el ratón no cambian.
+31613	¿Restaurar los botones predeterminados del mando?
+31614	Cruz: asignar un control. Cuadrado: borrar los controles.
+31700	Tamaño del texto
+31701	El tamaño del texto de los menús. 100 es el original.
+31702	Opacidad del HUD
+31703	La visibilidad de los indicadores. 100 es el aspecto original.
+31704	Idioma de los textos
+31705	El idioma de los menús, mensajes y subtítulos. Las voces siguen en inglés.
+31706	El de la consola
+31707	English
+31708	Français
+31709	Deutsch
+31710	Italiano
+31711	Español
+31712	Polski
+31713	Svenska
+31714	Russian

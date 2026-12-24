@@ -1,0 +1,66 @@
+31008	Filtrage des textures
+31009	Façon de filtrer les textures : aucun, bilinéaire, trilinéaire ou anisotrope, qui garde plus nettes les surfaces éloignées.
+31010	Aucun
+31011	Trilinéaire
+31012	Anisotrope 2x
+31013	Anisotrope 4x
+31014	Anisotrope 8x
+31015	Anisotrope 16x
+31016	Bilinéaire
+31017	Anticrénelage
+31030	Limite d'images
+31031	Maintient le jeu aux 60 images par seconde de l'écran : plus stable et moins gourmand en batterie.
+31032	Adoucit les bords des objets 3D (MSAA). Prend effet au prochain démarrage du jeu.
+31200	Interface
+31201	Taille de l'affichage, langue, cinématiques et aspect du menu principal
+31202	INTERFACE
+31203	Taille de l'ATH
+31204	La taille des indicateurs de santé, d'armure, de munitions et autres
+31205	Limite d'images
+31206	Le nombre maximal d'images par seconde.
+31209	Compteur d'images
+31210	Affiche le nombre d'images par seconde en bas à gauche
+31211	Format des scènes
+31212	Ajoute des bandes noires pendant les cinématiques, conçues pour le format 4:3
+31213	4:3
+31214	Plein écran
+31215	Décor du menu
+31216	Utilise le décor de l'édition Game of the Year ou celui d'origine
+31217	Game of the Year
+31218	D'origine
+31219	Appuyez sur une touche pour continuer.
+31400	Changement rapide
+31401	Arme suivante et précédente changent d'arme aussitôt, sans confirmation.
+31402	Zoom par paliers
+31404	S'accroupir en alternance
+31405	Appuyez une fois pour vous accroupir et une autre pour vous relever, au lieu de maintenir la touche.
+31600	Manette
+31601	Réglez la manette : vitesse de la vue, sens et zones mortes.
+31602	MANETTE
+31603	Vitesse de la vue
+31604	La vitesse à laquelle le stick droit tourne la vue.
+31605	Inverser la vue
+31606	Stick droit vers le haut pour regarder en bas.
+31607	Zone morte vue
+31608	Le déplacement du stick droit avant que la vue tourne.
+31609	Zone morte marche
+31610	Le déplacement du stick gauche avant d'avancer.
+31611	Rétablir la manette
+31612	Rétablit les boutons de la manette. Le clavier et la souris ne changent pas.
+31613	Rétablir les boutons par défaut de la manette ?
+31614	Croix : attribuer une commande. Carré : effacer les commandes.
+31700	Taille du texte
+31701	La taille du texte des menus. 100 est la taille d'origine.
+31702	Opacité de l'ATH
+31703	La visibilité des indicateurs. 100 est l'aspect d'origine.
+31704	Langue des textes
+31705	La langue des menus, messages et sous-titres. Les voix restent en anglais.
+31706	Celle de la console
+31707	English
+31708	Français
+31709	Deutsch
+31710	Italiano
+31711	Español
+31712	Polski
+31713	Svenska
+31714	Russian

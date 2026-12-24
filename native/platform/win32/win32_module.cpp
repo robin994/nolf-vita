@@ -507,25 +507,32 @@ static Module* ResourceModule(HMODULE h)
 	return AsModule(h);
 }
 
-// cp1252 for the Unicode characters it has in 0x80-0x9F
-static const uint16_t s_Cp1252High[32] = {
-	0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
-	0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178,
-};
+// The texts are kept one byte a character, in the code page of the language
+#include "codepages.h"
+static int s_nCodePage = 1252;
 
-static char ToCp1252(uint16_t c)
+static char ToCodePage(uint16_t c)
 {
-	if (c < 0x80 || (c >= 0xA0 && c < 0x100))
+	if (c < 0x80)
 		return (char)c;
-	for (int i = 0; i < 32; ++i)
-		if (s_Cp1252High[i] == c)
-			return (char)(0x80 + i);
+	for (unsigned i = 0x80; i < 0x100; ++i)
+		if (nolf_codepage_char(s_nCodePage, i) == c)
+			return (char)i;
+	switch (c)	// near enough for the pages that lack them
+	{
+	case 0xE0: case 0xE1: case 0xE2: case 0xE4: case 0xE5: return 'a';
+	case 0xE8: case 0xE9: case 0xEA: case 0xEB: return 'e';
+	case 0xF1: return 'n';
+	case 0xE7: return 'c';
+	case 0xF6: return 'o';
+	case 0xFC: return 'u';
+	}
 	return '?';
 }
 
-extern "C" unsigned nolf_cp1252_to_unicode(unsigned c)
+extern "C" unsigned nolf_codepage_to_unicode(unsigned c)
 {
-	return c >= 0x80 && c < 0xA0 ? s_Cp1252High[c - 0x80] : c;
+	return nolf_codepage_char(s_nCodePage, c);
 }
 
 // --- The game's language
@@ -533,7 +540,7 @@ extern "C" unsigned nolf_cp1252_to_unicode(unsigned c)
 // data folder (the CRes.dll of a localized edition of the game) first, then
 // <code>.txt from there or from the package (UTF-8, one text a line: the
 // number, a tab, the text with \n and \\); what neither has stays as it is.
-static char s_szLanguage[8] = "en";
+static char s_szLanguage[8];	// empty: not chosen yet
 static Module* s_LangModule;
 static std::unordered_map<UINT, std::string> s_LangText;
 static std::mutex s_LangLock;
@@ -573,7 +580,7 @@ static void ReadLanguageFile(const char* path)
 					while (more-- && p + 1 < end)
 						c = c << 6 | ((unsigned char)in[++p] & 0x3F);
 				}
-				out.push_back(ToCp1252((uint16_t)c));
+				out.push_back(ToCodePage((uint16_t)c));
 			}
 			s_LangText[(UINT)atoi(in.c_str() + i)] = out;
 		}
@@ -582,6 +589,22 @@ static void ReadLanguageFile(const char* path)
 }
 
 extern "C" const char* nolf_language() { return s_szLanguage; }
+
+extern "C" int nolf_language_available(const char* code)
+{
+	static const char* const s_aPaths[] = { "app0:lang/%s.txt", "lang/%s.txt", "lang/%s.dll" };
+	for (const char* p : s_aPaths)
+	{
+		char path[64];
+		snprintf(path, sizeof(path), p, code);
+		if (FILE* f = fopen(path, "rb"))
+		{
+			fclose(f);
+			return 1;
+		}
+	}
+	return 0;
+}
 
 extern "C" void nolf_language_set(const char* code)
 {
@@ -594,11 +617,13 @@ extern "C" void nolf_language_set(const char* code)
 		int lang = SCE_SYSTEM_PARAM_LANG_ENGLISH_US;
 		sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_LANG, &lang);
 		code = lang == SCE_SYSTEM_PARAM_LANG_ITALIAN ? "it" : lang == SCE_SYSTEM_PARAM_LANG_FRENCH ? "fr" :
-			lang == SCE_SYSTEM_PARAM_LANG_GERMAN ? "de" : lang == SCE_SYSTEM_PARAM_LANG_SPANISH ? "es" : "en";
+			lang == SCE_SYSTEM_PARAM_LANG_GERMAN ? "de" : lang == SCE_SYSTEM_PARAM_LANG_SPANISH ? "es" :
+			lang == SCE_SYSTEM_PARAM_LANG_POLISH ? "pl" : lang == SCE_SYSTEM_PARAM_LANG_SWEDISH ? "sv" : lang == SCE_SYSTEM_PARAM_LANG_RUSSIAN ? "ru" : "en";
 	}
 	if (!strcasecmp(code, s_szLanguage))
 		return;
 	snprintf(s_szLanguage, sizeof(s_szLanguage), "%s", code);
+	s_nCodePage = !strcasecmp(code, "pl") ? 1250 : !strcasecmp(code, "ru") ? 1251 : 1252;
 	s_LangText.clear();
 	if (s_LangModule)
 	{
@@ -606,8 +631,6 @@ extern "C" void nolf_language_set(const char* code)
 		free(s_LangModule);
 		s_LangModule = NULL;
 	}
-	if (!strcasecmp(code, "en"))
-		return;
 	char path[64];
 	snprintf(path, sizeof(path), "app0:lang/%s.txt", code);
 	ReadLanguageFile(path);
@@ -733,7 +756,7 @@ static int ModuleString(const Module* m, UINT id, LPSTR out, int size)
 		return 0;
 	int copy = n < size - 1 ? n : size - 1;
 	for (int i = 0; i < copy; ++i)
-		out[i] = ToCp1252(Rd16(p + i * 2));
+		out[i] = ToCodePage(Rd16(p + i * 2));
 	out[copy] = 0;
 	return copy;
 }
@@ -783,7 +806,7 @@ bool nolf_find_message(HMODULE h, DWORD id, char* out, size_t size)
 				uint16_t ch = Rd16(text + c);
 				if (!ch)
 					break;
-				out[n++] = ToCp1252(ch);
+				out[n++] = ToCodePage(ch);
 			}
 		}
 		else

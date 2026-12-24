@@ -82,6 +82,24 @@
  ],
  "problemi": [
   [
+   "24 dic",
+   "Avvio di 19 secondi con le nuove lettere",
+   "Risolto",
+   "I font venivano letti un punto alla volta. Ora in un colpo solo: sulla console il gioco parte in 4,7 secondi, contro gli 8,5 di prima delle lingue. Cambiare lingua richiede da 1 a 2,3 secondi"
+  ],
+  [
+   "24 dic",
+   "Lettere accentate assenti nei font originali",
+   "Risolto",
+   "Il gioco le compone dalle proprie lettere, nello stesso stile; il cirillico viene da un altro font. Verificato nell'emulatore in sette lingue; sulla console in italiano e russo"
+  ],
+  [
+   "24 dic",
+   "Titoli dei menu invisibili in russo",
+   "Risolto",
+   "L'alfabeto cirillico del font dei titoli superava i 2048 pixel di una texture. Ora è diviso in due immagini. Verificato nell'emulatore"
+  ],
+  [
    "23 dic",
    "Crash aprendo Options, Display in un'installazione pulita",
    "Risolto",
@@ -258,6 +276,10 @@
    "fatto"
   ],
   [
+   "Pacchetto test4 con le lingue",
+   "fatto"
+  ],
+  [
    "Installazione del VPK con LiveArea sulla console",
    "da fare"
   ],
@@ -266,8 +288,8 @@
    "in corso"
   ],
   [
-   "Edizioni localizzate del gioco",
-   "da fare"
+   "Otto lingue per i testi, con accenti e scelta in Options, Interface",
+   "fatto"
   ],
   [
    "Selettore delle armi con la levetta, opzionale",

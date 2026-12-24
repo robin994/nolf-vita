@@ -17,5 +17,6 @@ vita-elf-create $V/nolf.elf $V/nolf.velf > $V/velf.log
 vita-make-fself -c $V/nolf.velf $V/eboot.bin
 vita-mksfoex -s APP_VER=01.00 -s TITLE_ID=$ID -d ATTRIBUTE2=12 "No One Lives Forever" $V/param.sfo
 A=(-a $N/assets/font.ttf=font.ttf); for f in icon0.png pic0.png livearea/contents/{template.xml,bg0.png,frame1.png}; do A+=(-a $N/assets/sce_sys/$f=sce_sys/$f); done
+rm -rf $V/lang; python3 -I $N/tools/lang.py $V/lang; for f in $V/lang/*.txt; do A+=(-a $f=lang/${f:t}); done
 vita-pack-vpk -s $V/param.sfo -b $V/eboot.bin $A $V/nolf.vpk
 ls -la $V/nolf.vpk

@@ -207,6 +207,12 @@ static void Script(SceCtrlData& c)
 	static SceUInt64 last; static unsigned us; SceUInt64 now = sceKernelGetProcessTimeWide();
 	if (last) us += now - last > 100000 ? 100000 : (unsigned)(now - last);
 	last = now; unsigned t = us / 1000;
+	// live.txt: altre righe, con i tempi contati da adesso; si legge una volta e si toglie
+	static unsigned live; if (t >= live) { live = t + 200;
+		if (FILE* f = fopen("ux0:data/nolf/live.txt", "r")) {
+			Row r; while (fscanf(f, "%u %u %x %u %u %u %u", &r.from, &r.to, &r.buttons, &r.a[0], &r.a[1], &r.a[2], &r.a[3]) == 7) { r.from += t; r.to += t; rows.push_back(r); }
+			fclose(f); remove("ux0:data/nolf/live.txt");
+		} }
 	for (auto& r : rows) if (t >= r.from && t < r.to) {
 		if (r.buttons & 0x80000000) { r.to = 0; nolf_shot_now = 1; continue; } c.buttons |= r.buttons; c.lx = r.a[0]; c.ly = r.a[1]; c.rx = r.a[2]; c.ry = r.a[3]; }
 }

@@ -1,0 +1,66 @@
+31008	Texturfiltrering
+31009	Hur texturer filtreras: ingen, bilinjär, trilinjär eller anisotrop, som håller avlägsna ytor skarpare.
+31010	Ingen
+31011	Trilinjär
+31012	Anisotrop 2x
+31013	Anisotrop 4x
+31014	Anisotrop 8x
+31015	Anisotrop 16x
+31016	Bilinjär
+31017	Kantutjämning
+31030	Bildgräns
+31031	Håller spelet vid skärmens 60 bilder per sekund: jämnare och skonsammare mot batteriet.
+31032	Jämnar ut kanterna på 3D-objekt (MSAA). Gäller nästa gång spelet startas.
+31200	Gränssnitt
+31201	HUD-storlek, språk, mellansekvenser och huvudmenyns utseende
+31202	GRÄNSSNITT
+31203	HUD-storlek
+31204	Hur stora hälsa, rustning, ammunition och andra mätare är
+31205	Bildgräns
+31206	Högsta antal bilder per sekund.
+31209	Bildräknare
+31210	Visar bilder per sekund längst ned till vänster
+31211	Sekvensformat
+31212	Svarta kanter under mellansekvenserna, som gjordes för 4:3
+31213	4:3
+31214	Full bredd
+31215	Menybild
+31216	Använd menybilden från Game of the Year eller originalet
+31217	Game of the Year
+31218	Original
+31219	Tryck på en knapp för att fortsätta.
+31400	Snabbt vapenbyte
+31401	Nästa och föregående vapen byts direkt, utan bekräftelse.
+31402	Stegvis zoom
+31404	Växla huka
+31405	Tryck en gång för att huka och en gång till för att resa dig, i stället för att hålla in.
+31600	Handkontroll
+31601	Ställ in handkontrollen: blickhastighet, riktning och dödzoner.
+31602	HANDKONTROLL
+31603	Blickhastighet
+31604	Hur snabbt höger spak vrider vyn.
+31605	Invertera blick
+31606	Höger spak uppåt för att titta nedåt.
+31607	Dödzon blick
+31608	Hur långt höger spak rörs innan vyn vrids.
+31609	Dödzon rörelse
+31610	Hur långt vänster spak rörs innan du går.
+31611	Återställ kontroll
+31612	Återställer handkontrollens knappar. Tangentbord och mus ändras inte.
+31613	Återställa handkontrollens standardknappar?
+31614	Kryss: tilldela. Fyrkant: rensa.
+31700	Textstorlek
+31701	Hur stor menyernas text är. 100 är originalstorleken.
+31702	HUD-synlighet
+31703	Hur tydliga mätarna är. 100 är originalutseendet.
+31704	Textspråk
+31705	Språket i menyer, meddelanden och undertexter. Rösterna är på engelska.
+31706	Som konsolen
+31707	English
+31708	Français
+31709	Deutsch
+31710	Italiano
+31711	Español
+31712	Polski
+31713	Svenska
+31714	Russian

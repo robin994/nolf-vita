@@ -74,19 +74,42 @@ index caeaa59..bece8df 100644
  
  	// member insert and delete functions
 diff --git a/LT2/lithshared/lithfontmgr/lithbitmapfont.h b/LT2/lithshared/lithfontmgr/lithbitmapfont.h
-index b292e35..ec46bdb 100644
+index b292e35..9c7b971 100644
 --- a/LT2/lithshared/lithfontmgr/lithbitmapfont.h
 +++ b/LT2/lithshared/lithfontmgr/lithbitmapfont.h
-@@ -88,6 +88,9 @@ class LithBitmapFont : public LithFont
+@@ -88,6 +88,13 @@ class LithBitmapFont : public LithFont
  		LTBOOL	CalcOffsets(uint8 nPitch = 0);
  		uint32	FindOffset(uint32 nStartPos);
  		LTBOOL	SaveOffsets();
 +#ifdef NOLFSRC_VITA
 +		LTBOOL	Enlarge(float fScale);	// the same letters, larger
++		void	AddLanguageLetters();
++		LTBOOL	CharImage(char ch, HSURFACE& hSurf, uint32& nLeft, uint32& nRight);
++		HSURFACE	m_aExtra[2];		// the language's characters 0x80-0xFF
++		uint32		m_aExtraOff[129];
 +#endif
  
  		// Function to calculate extra needed values
  		LTBOOL	CalcAvgWidth();
+diff --git a/LT2/lithshared/ltguimgr/ltguifont.h b/LT2/lithshared/ltguimgr/ltguifont.h
+index c52d49a..09e4a01 100644
+--- a/LT2/lithshared/ltguimgr/ltguifont.h
++++ b/LT2/lithshared/ltguimgr/ltguifont.h
+@@ -32,6 +32,14 @@
+ class CLTGUIFont
+ {
+ public:
++#ifdef NOLFSRC_VITA
++	// Smaller fonts, larger first, for a label wider than its column (a longer
++	// language): Fitting gives the first it fits in, or the smallest
++	enum { kFitFonts = 5 };
++	static void SetFitFont(int i, CLTGUIFont *p) { s_aFit[i] = p; }
++	static CLTGUIFont *Fitting(CLTGUIFont *pFont, HSTRING hText, int nWidth);
++	static CLTGUIFont *s_aFit[kFitFonts];
++#endif
+ 	CLTGUIFont();
+ 	virtual ~CLTGUIFont();
+ 
 diff --git a/LT2/sdk/inc/iltclient.h b/LT2/sdk/inc/iltclient.h
 index 4adeac9..1bcbeac 100644
 --- a/LT2/sdk/inc/iltclient.h
@@ -120,10 +143,33 @@ index c1351e8..93dfa08 100644
  		// Set where the client is seeing/hearing from.  This controls what the 
  		// server sends the client.  You should set this every frame.
 diff --git a/engine/lithtech/clientinterface.cpp b/engine/lithtech/clientinterface.cpp
-index df6376a..c0d8915 100644
+index df6376a..3730851 100644
 --- a/engine/lithtech/clientinterface.cpp
 +++ b/engine/lithtech/clientinterface.cpp
-@@ -1739,6 +1739,18 @@ RMode* ci_GetRenderModes()
+@@ -23,6 +23,12 @@
+ #include "de_error.h"
+ #include "iclientshell.h"
+ 
++#ifdef NOLFSRC_VITA
++// How the client shell reaches the pixels of a surface (win32_gdi.cpp)
++extern "C" int (*nolf_surface_pixels_fn)(void*, unsigned*, int);
++static int SurfacePixels(void* hSurface, unsigned* pPixels, int bWrite);
++#endif
++
+ 
+ // clientrender.cpp's renderer table (0x004b4358), through clientmgr.h's view.
+ extern RenderStruct g_RenderStruct;                          // 0x004b4358
+@@ -247,6 +253,9 @@ void ci_SetupInterface2(CLTClient* pClient)
+ 	pClient->SetSurfaceUserData         = ci_SetSurfaceUserData;
+ 	pClient->GetPixel                   = ci_GetPixel;
+ 	pClient->SetPixel                   = ci_SetPixel;
++#ifdef NOLFSRC_VITA
++	nolf_surface_pixels_fn = SurfacePixels;
++#endif
+ 	pClient->GetSurfaceDims             = ci_GetSurfaceDims;
+ 	pClient->DrawBitmapToSurface        = ci_DrawBitmapToSurface;
+ 	pClient->DrawSurfaceSolidColor      = ci_DrawSurfaceSolidColor;
+@@ -1739,6 +1748,18 @@ RMode* ci_GetRenderModes()
  
  	pModeList = LTNULL;
  
@@ -142,6 +188,31 @@ index df6376a..c0d8915 100644
  	hFind = _findfirst("*.ren", &findData);
  
  	if (hFind == -1)
+@@ -3343,3 +3364,24 @@ LTRESULT ci_SetPixel(HSURFACE hSurface, uint32 x, uint32 y, HLTCOLOR color)
+ 
+ 	return LT_OK;
+ }
++
++#ifdef NOLFSRC_VITA
++// A whole surface in one lock, for the fonts: a lock per pixel took seconds
++static int SurfacePixels(void* hSurface, unsigned* pPixels, int bWrite)
++{
++	CSurfaceQ19* pSurface = (CSurfaceQ19*)hSurface;
++	if (!pSurface) return 0;
++	uint8* pBits = (uint8*)((RenderStructQ19*)g_pRender)->LockSurface(pSurface->m_pRenderData);
++	if (!pBits) return 0;
++	for (uint32 y = 0; y < pSurface->m_nHeight; y++)
++	{
++		uint8* p = pBits + y * pSurface->m_nPitch;
++		for (uint32 x = 0; x < pSurface->m_nWidth; x++, p += g_nBytesPerPixel, pPixels++)
++			if (bWrite) CI_FMCONVERT()->PValueToFormatColor((FMFormat*)&g_ScreenFormat, *pPixels, (uint32*)p);
++			else CI_FMCONVERT()->FormatColorToPValue((FMFormat*)&g_ScreenFormat, *(uint32*)p, (HLTCOLOR*)pPixels);
++	}
++	((RenderStructQ19*)g_pRender)->UnlockSurface(pSurface->m_pRenderData);
++	if (bWrite) pSurface->m_nFlags |= 4;
++	return 1;
++}
++#endif
 diff --git a/engine/lithtech/clientinterface.h b/engine/lithtech/clientinterface.h
 index f52e539..f5ddb1a 100644
 --- a/engine/lithtech/clientinterface.h
@@ -1221,7 +1292,7 @@ index 761dbc4..85262ff 100644
  		m_Sub108.Term();
  
 diff --git a/game/ClientShellDLL/BaseFolder.cpp b/game/ClientShellDLL/BaseFolder.cpp
-index d63242f..e197f6a 100644
+index d63242f..86c7a89 100644
 --- a/game/ClientShellDLL/BaseFolder.cpp
 +++ b/game/ClientShellDLL/BaseFolder.cpp
 @@ -13,6 +13,19 @@
@@ -1280,36 +1351,48 @@ index d63242f..e197f6a 100644
  
  		if ( y+size.y <= GetPageBottom() )
  		{
-@@ -532,6 +547,28 @@ LTBOOL CBaseFolder::Build()
+@@ -513,6 +528,27 @@ LTBOOL CBaseFolder::CreateTitle(int nStringID)
+ }
+ 
+ 
++#ifdef NOLFSRC_VITA
++// These pages' items sit on the green panel: when one is wider than the
++// panel ("Intelligence gallery", or a longer language) the whole page
++// takes a smaller font, instead of black letters lost on the blue.
++void CBaseFolder::FitToPanel(CMoArray<CLTGUICtrl *> &aItems, int nLeft)
++{
++	CLTGUIFont *aFonts[2] = { g_pInterfaceResMgr->GetLargeFitFont(), GetMediumFont() };
++	for (int nTry = 0; nTry < 2; nTry++)
++	{
++		unsigned int i;
++		int nWidest = 0;
++		for (i = 0; i < aItems.GetSize(); i++)
++			nWidest = Max(nWidest, (int)aItems[i]->GetWidth());
++		if (nWidest <= P3_MenuLen(226 - nLeft)) break;
++		if (!aFonts[nTry]) continue;
++		for (i = 0; i < aItems.GetSize(); i++)
++			((CLTGUITextItemCtrl*)aItems[i])->SetFont(aFonts[nTry]);
++	}
++}
++#endif
++
+ // ----------------------------------------------------------------------- //
+ //
+ //	ROUTINE:	CBaseFolder::Build
+@@ -532,6 +568,12 @@ LTBOOL CBaseFolder::Build()
      UseBack(LTTRUE);
      UseMain(LTFALSE);
  
 +#ifdef NOLFSRC_VITA
-+	// These pages' items sit on the green panel: when one is wider than the
-+	// panel ("Intelligence gallery", or a longer language) the whole page
-+	// takes a smaller font, instead of black letters lost on the blue.
 +	if (m_nFolderID == FOLDER_ID_SINGLE || m_nFolderID == FOLDER_ID_DIFFICULTY ||
 +		m_nFolderID == FOLDER_ID_ESCAPE || m_nFolderID == FOLDER_ID_OPTIONS)
-+	{
-+		CLTGUIFont *aFonts[2] = { g_pInterfaceResMgr->GetLargeFitFont(), GetMediumFont() };
-+		for (int nTry = 0; nTry < 2; nTry++)
-+		{
-+			unsigned int i;
-+			int nWidest = 0;
-+			for (i = 0; i < m_controlArray.GetSize(); i++)
-+				nWidest = Max(nWidest, (int)m_controlArray[i]->GetWidth());
-+			if (nWidest <= P3_MenuLen(234 - GetPageLeft())) break;
-+			if (!aFonts[nTry]) continue;
-+			for (i = 0; i < m_controlArray.GetSize(); i++)
-+				((CLTGUITextItemCtrl*)m_controlArray[i])->SetFont(aFonts[nTry]);
-+		}
-+	}
++		FitToPanel(m_controlArray, GetPageLeft());
 +#endif
 +
  	return TRUE;
  }
  
-@@ -1287,7 +1324,7 @@ void CBaseFolder::CalculateLastDrawn()
+@@ -1287,7 +1329,7 @@ void CBaseFolder::CalculateLastDrawn()
  		}
  
  		size.x=m_controlArray[i]->GetWidth();
@@ -1318,7 +1401,7 @@ index d63242f..e197f6a 100644
  
  		if ( y+size.y <= GetPageBottom() )
  		{
-@@ -1466,7 +1503,7 @@ LTBOOL CBaseFolder::PreviousPage(LTBOOL bChangeSelection)
+@@ -1466,7 +1508,7 @@ LTBOOL CBaseFolder::PreviousPage(LTBOOL bChangeSelection)
  				i++;
  				break;
  			}
@@ -1327,7 +1410,7 @@ index d63242f..e197f6a 100644
  
  			if ( height > y )
  			{
-@@ -2577,8 +2614,8 @@ void CBaseFolder::UpdateHelpText()
+@@ -2577,8 +2619,8 @@ void CBaseFolder::UpdateHelpText()
  	{
  		m_dwCurrHelpID = dwID;
  
@@ -1338,7 +1421,7 @@ index d63242f..e197f6a 100644
          LTRect rect(0,0,nWidth,nHeight);
          g_pLTClient->FillRect(m_hHelpSurf,&rect,kBlack);
  
-@@ -2586,7 +2623,13 @@ void CBaseFolder::UpdateHelpText()
+@@ -2586,7 +2628,13 @@ void CBaseFolder::UpdateHelpText()
  		{
  			HSTRING hHelpTxt = GetHelpString(m_dwCurrHelpID,m_nSelection);
  
@@ -1353,6 +1436,20 @@ index d63242f..e197f6a 100644
  			g_pLTClient->OptimizeSurface(m_hHelpSurf,kBlack);
              g_pLTClient->FreeString(hHelpTxt);
  		}
+diff --git a/game/ClientShellDLL/BaseFolder.h b/game/ClientShellDLL/BaseFolder.h
+index 826a47d..ce1c9ec 100644
+--- a/game/ClientShellDLL/BaseFolder.h
++++ b/game/ClientShellDLL/BaseFolder.h
+@@ -287,6 +287,9 @@ protected:
+ 	CMoArray<CSpecialFX *>	m_SFXArray;
+ 
+ 	// Array of fixed controls that this folder owns
++#ifdef NOLFSRC_VITA
++	void FitToPanel(CMoArray<CLTGUICtrl *> &aItems, int nLeft);
++#endif
+ 	CMoArray<CLTGUICtrl *>	m_fixedControlArray;
+ 
+ 	// Array of fixed controls that should be skipped by next/previous selection
 diff --git a/game/ClientShellDLL/BaseSelectionFolder.cpp b/game/ClientShellDLL/BaseSelectionFolder.cpp
 index bcf682d..bad0fb2 100644
 --- a/game/ClientShellDLL/BaseSelectionFolder.cpp
@@ -1639,6 +1736,21 @@ index 7d02711..35a50f3 100644
  	{
  		nID = pMission->aAllowedAmmo[i];
  		m_nAmmo[nID] = 0;
+diff --git a/game/ClientShellDLL/FolderMain.cpp b/game/ClientShellDLL/FolderMain.cpp
+index 1f5371e..eaa7177 100644
+--- a/game/ClientShellDLL/FolderMain.cpp
++++ b/game/ClientShellDLL/FolderMain.cpp
+@@ -104,6 +104,10 @@ void CFolderMain::OnFocus(LTBOOL bFocus)
+ 			CWinUtil::WinGetPrivateProfileString (GAME_NAME, strKey, "", strSaveGameSetting, 256, SAVEGAMEINI_FILENAME);
+ 			m_pResume->Enable( (strlen (strSaveGameSetting) > 0) );
+ 		}
++#ifdef NOLFSRC_VITA
++		if (m_fixedControlArray.GetSize())
++			FitToPanel(m_fixedControlArray, m_fixedControlArray[0]->GetPos().x);
++#endif
+ 	}
+ 	CBaseFolder::OnFocus(bFocus);
+ }
 diff --git a/game/ClientShellDLL/FolderMgr.cpp b/game/ClientShellDLL/FolderMgr.cpp
 index a512392..485dc00 100644
 --- a/game/ClientShellDLL/FolderMgr.cpp
@@ -2135,7 +2247,7 @@ index e02100d..cc942ef 100644
  	LTFLOAT fTime = g_pLTClient->GetTime();
  
 diff --git a/game/ClientShellDLL/InterfaceResMgr.cpp b/game/ClientShellDLL/InterfaceResMgr.cpp
-index 44a5280..c14ca38 100644
+index 44a5280..244ad0d 100644
 --- a/game/ClientShellDLL/InterfaceResMgr.cpp
 +++ b/game/ClientShellDLL/InterfaceResMgr.cpp
 @@ -14,6 +14,7 @@
@@ -2146,7 +2258,7 @@ index 44a5280..c14ca38 100644
  #endif
  
  
-@@ -37,6 +38,12 @@ CInterfaceResMgr::CInterfaceResMgr()
+@@ -37,6 +38,13 @@ CInterfaceResMgr::CInterfaceResMgr()
  	m_hTransColor = SETRGB(255,0,255);
  
      m_pTitleFont = LTNULL;
@@ -2155,11 +2267,12 @@ index 44a5280..c14ca38 100644
 +	m_pTextFitFont = LTNULL;
 +	m_pHelpFitFont = LTNULL;
 +	m_pLargeFitFont = LTNULL;
++	m_pMediumFitFont = LTNULL;
 +#endif
      m_pLargeFont = LTNULL;
      m_pMediumFont = LTNULL;
      m_pSmallFont = LTNULL;
-@@ -115,6 +122,9 @@ LTBOOL CInterfaceResMgr::Init(ILTClient* pClientDE, CGameClientShell* pClientShe
+@@ -115,6 +123,9 @@ LTBOOL CInterfaceResMgr::Init(ILTClient* pClientDE, CGameClientShell* pClientShe
  #ifdef NOLFSRC_MODERN
  	// M-P3: the package's console variables
  	P3_InitVars();
@@ -2169,7 +2282,7 @@ index 44a5280..c14ca38 100644
  #endif
  
  	// set resolution dependant variables
-@@ -173,6 +183,32 @@ void CInterfaceResMgr::Term()
+@@ -173,6 +184,39 @@ void CInterfaceResMgr::Term()
  		debug_delete(m_pLargeFont);
          m_pLargeFont=LTNULL;
  	}
@@ -2179,6 +2292,13 @@ index 44a5280..c14ca38 100644
 +		m_pTextFitFont->Term();
 +		debug_delete(m_pTextFitFont);
 +		m_pTextFitFont=LTNULL;
++	}
++	for (int nFit = 0; nFit < CLTGUIFont::kFitFonts; nFit++) CLTGUIFont::SetFitFont(nFit, LTNULL);
++	if ( m_pMediumFitFont )
++	{
++		m_pMediumFitFont->Term();
++		debug_delete(m_pMediumFitFont);
++		m_pMediumFitFont=LTNULL;
 +	}
 +	if ( m_pLargeFitFont )
 +	{
@@ -2202,7 +2322,7 @@ index 44a5280..c14ca38 100644
  	if ( m_pTitleFont )
  	{
  		m_pTitleFont->Term();
-@@ -345,23 +381,35 @@ void CInterfaceResMgr::DrawMessage(CLTGUIFont* pFont, int nMessageId)
+@@ -345,23 +389,48 @@ void CInterfaceResMgr::DrawMessage(CLTGUIFont* pFont, int nMessageId)
  	return;
  }
  
@@ -2217,8 +2337,21 @@ index 44a5280..c14ca38 100644
 +#define P8_FONTSCALE(f)
 +#endif
 +
++#ifdef NOLFSRC_VITA
++extern "C" void nolf_log(const char *szFormat, ...);
++struct CFontTimer
++{
++	uint32 m_nStart;
++	CFontTimer() : m_nStart(GetTickCount()) {}
++	~CFontTimer() { nolf_log("font: %d ms", (int)(GetTickCount() - m_nStart)); }
++};
++#endif
++
  LTBOOL CInterfaceResMgr::InitFonts()
  {
++#ifdef NOLFSRC_VITA
++	CFontTimer timer;
++#endif
  
  
 -	m_pSmallFont = debug_new(CLTGUIFont);
@@ -2247,7 +2380,7 @@ index 44a5280..c14ca38 100644
          // ************* help font
  		g_pLayoutMgr->GetHelpFont(g_szFontName,sizeof(g_szFontName));
  		if (!SetupFont(m_pHelpFont))
-@@ -379,6 +427,7 @@ LTBOOL CInterfaceResMgr::InitFonts()
+@@ -379,6 +448,7 @@ LTBOOL CInterfaceResMgr::InitFonts()
              return LTFALSE;
  		}
  
@@ -2255,7 +2388,7 @@ index 44a5280..c14ca38 100644
          // *********** medium font
  		g_pLayoutMgr->GetMediumFontBase(g_szFontName,sizeof(g_szFontName));
          if (!SetupFont(m_pMediumFont))
-@@ -411,6 +460,23 @@ LTBOOL CInterfaceResMgr::InitFonts()
+@@ -411,6 +481,31 @@ LTBOOL CInterfaceResMgr::InitFonts()
  		}
  
  
@@ -2274,12 +2407,20 @@ index 44a5280..c14ca38 100644
 +		P8_NEWFONT(m_pLargeFitFont);
 +		g_pLayoutMgr->GetLargeFontBase(g_szFontName,sizeof(g_szFontName));
 +		SetupFont(m_pLargeFitFont);
++		P8_NEWFONT(m_pMediumFitFont);
++		g_pLayoutMgr->GetMediumFontBase(g_szFontName,sizeof(g_szFontName));
++		SetupFont(m_pMediumFitFont);
++		CLTGUIFont::SetFitFont(0, m_pLargeFitFont);
++		CLTGUIFont::SetFitFont(1, m_pMediumFont);
++		CLTGUIFont::SetFitFont(2, m_pMediumFitFont);
++		CLTGUIFont::SetFitFont(3, m_pSmallFont);
++		CLTGUIFont::SetFitFont(4, m_pTextFitFont);
 +#endif
 +		P8_FONTSCALE(P8_MessageScale());
          // ************* Foreground HUD (i.e. white) HUD font
  		g_pLayoutMgr->GetMsgForeFont(g_szFontName,sizeof(g_szFontName));
          if (!SetupFont(m_pMsgForeFont))
-@@ -421,6 +487,7 @@ LTBOOL CInterfaceResMgr::InitFonts()
+@@ -421,6 +516,7 @@ LTBOOL CInterfaceResMgr::InitFonts()
  		}
  
  
@@ -2287,7 +2428,7 @@ index 44a5280..c14ca38 100644
          uint32 dwFlags = LTF_INCLUDE_SYMBOLS_1 | LTF_INCLUDE_NUMBERS | LTF_INCLUDE_SYMBOLS_2;
          // ************* Foreground HUD (i.e. white) HUD font
  		g_pLayoutMgr->GetHUDForeFont(g_szFontName,sizeof(g_szFontName));
-@@ -433,7 +500,7 @@ LTBOOL CInterfaceResMgr::InitFonts()
+@@ -433,7 +529,7 @@ LTBOOL CInterfaceResMgr::InitFonts()
  
          // ************* Air font
  		g_pLayoutMgr->GetAirFont(g_szFontName,sizeof(g_szFontName));
@@ -2296,7 +2437,7 @@ index 44a5280..c14ca38 100644
  		// M-P3-19: blended like the other bitmap fonts (no black boxes); the
  		// retail image is made for colour keying and cannot be split up for
  		// blending, so it falls back to that (M-P4-10 is about the images)
-@@ -449,7 +516,7 @@ LTBOOL CInterfaceResMgr::InitFonts()
+@@ -449,7 +545,7 @@ LTBOOL CInterfaceResMgr::InitFonts()
  
          // ************* Weapon Chooser font
  		g_pLayoutMgr->GetChooserFont(g_szFontName,sizeof(g_szFontName));
@@ -2305,7 +2446,7 @@ index 44a5280..c14ca38 100644
  		// M-P3-19: blended like the other bitmap fonts, falling back to colour
  		// keying for an image made for it (see the air font)
  		if (!SetupFont(m_pChooserFont,LTTRUE) && !SetupFont(m_pChooserFont,LTFALSE))
-@@ -461,6 +528,7 @@ LTBOOL CInterfaceResMgr::InitFonts()
+@@ -461,6 +557,7 @@ LTBOOL CInterfaceResMgr::InitFonts()
              m_pChooserFont=LTNULL;
              return LTFALSE;
  		}
@@ -2314,10 +2455,10 @@ index 44a5280..c14ca38 100644
  	else
  	{
 diff --git a/game/ClientShellDLL/InterfaceResMgr.h b/game/ClientShellDLL/InterfaceResMgr.h
-index 80764f6..c521606 100644
+index 80764f6..359dd87 100644
 --- a/game/ClientShellDLL/InterfaceResMgr.h
 +++ b/game/ClientShellDLL/InterfaceResMgr.h
-@@ -95,7 +95,21 @@ public:
+@@ -95,7 +95,22 @@ public:
  protected:
  	// More initialization
  
@@ -2333,6 +2474,7 @@ index 80764f6..c521606 100644
 +protected:
 +	CLTGUIFont			*m_pTextFitFont;		// small and help fonts, never enlarged:
 +	CLTGUIFont			*m_pLargeFitFont;
++	CLTGUIFont			*m_pMediumFitFont;
 +	CLTGUIFont			*m_pHelpFitFont;		// for text longer than its box
 +	CLTGUIFont			*m_pMsgSmallFont;		// the messages' font, never enlarged
 +#endif
@@ -3365,17 +3507,468 @@ index 8003abb..74f9c35 100644
  	}
  	delete ss.str();
  	if (m_bCrypt)
+diff --git a/lithshared/lithfontmgr/extraglyphs.h b/lithshared/lithfontmgr/extraglyphs.h
+new file mode 100644
+index 0000000..ea73e2f
+--- /dev/null
++++ b/lithshared/lithfontmgr/extraglyphs.h
+@@ -0,0 +1,419 @@
++// extraglyphs.h -- the letters a bitmap font of the English edition does not
++// have (its image stops at '~'): the characters 0x80-0xFF of the language's
++// code page, made from the font's own letters with the mark drawn on them, as
++// thick as the font's stems. What cannot be made that way (Cyrillic and a few
++// ligatures) comes from the package's TrueType font at the same size and weight.
++// Works on plain pixels only, so it can be tried off the console.
++
++#ifndef NOLF_EXTRAGLYPHS_H
++#define NOLF_EXTRAGLYPHS_H
++
++#include <math.h>
++#include <stdlib.h>
++#include <string.h>
++
++extern "C" unsigned nolf_codepage_to_unicode(unsigned c);	// 0: no such character
++extern "C" unsigned char* nolf_glyph_coverage(unsigned cp, float sx, float sy, int* w, int* h, int* x0, int* y0);
++
++namespace extraglyphs
++{
++	typedef unsigned int u32;
++
++	// Pixels (the game's modules are built without the C++ library)
++	class Pixels
++	{
++	public:
++		Pixels() : m_p(0), m_n(0) {}
++		Pixels(const Pixels& o) : m_p(0), m_n(0) { *this = o; }
++		~Pixels() { delete[] m_p; }
++		Pixels& operator=(const Pixels& o)
++		{
++			if (this != &o) { resize(o.m_n); if (m_n) memcpy(m_p, o.m_p, m_n * sizeof(u32)); }
++			return *this;
++		}
++		void resize(int n) { delete[] m_p; m_n = n > 0 ? n : 0; m_p = m_n ? new u32[m_n] : 0; }
++		void assign(int n, u32 v) { resize(n); for (int i = 0; i < m_n; i++) m_p[i] = v; }
++		int size() const { return m_n; }
++		u32& operator[](int i) { return m_p[i]; }
++		const u32& operator[](int i) const { return m_p[i]; }
++	private:
++		u32* m_p;
++		int m_n;
++	};
++
++	struct Font
++	{
++		int w, h;
++		Pixels px;	// 0xRRGGBB
++		u32 off[95];			// '!' to '~', and the end
++		bool keyed;
++		u32 key;
++	};
++
++	struct Cell
++	{
++		int w, h;
++		Pixels px;
++	};
++
++	struct Ink { int l, t, r, b; };	// r, b past the end
++
++	enum { kNone, kAcute, kGrave, kCirc, kTilde, kDiaer, kRing, kDot, kOgonek, kCedilla, kStroke, kCaron, kFlip, kTurn, kDots };
++
++	struct Recipe { unsigned short cp; char base; unsigned char mark; };
++	static const Recipe s_aRecipes[] =
++	{
++		{0xC0,'A',kGrave},{0xC1,'A',kAcute},{0xC2,'A',kCirc},{0xC3,'A',kTilde},{0xC4,'A',kDiaer},{0xC5,'A',kRing},{0xC7,'C',kCedilla},
++		{0xC8,'E',kGrave},{0xC9,'E',kAcute},{0xCA,'E',kCirc},{0xCB,'E',kDiaer},{0xCC,'I',kGrave},{0xCD,'I',kAcute},{0xCE,'I',kCirc},{0xCF,'I',kDiaer},
++		{0xD1,'N',kTilde},{0xD2,'O',kGrave},{0xD3,'O',kAcute},{0xD4,'O',kCirc},{0xD5,'O',kTilde},{0xD6,'O',kDiaer},
++		{0xD9,'U',kGrave},{0xDA,'U',kAcute},{0xDB,'U',kCirc},{0xDC,'U',kDiaer},{0xDD,'Y',kAcute},{0x178,'Y',kDiaer},
++		{0xE0,'a',kGrave},{0xE1,'a',kAcute},{0xE2,'a',kCirc},{0xE3,'a',kTilde},{0xE4,'a',kDiaer},{0xE5,'a',kRing},{0xE7,'c',kCedilla},
++		{0xE8,'e',kGrave},{0xE9,'e',kAcute},{0xEA,'e',kCirc},{0xEB,'e',kDiaer},{0xEC,'i',kGrave},{0xED,'i',kAcute},{0xEE,'i',kCirc},{0xEF,'i',kDiaer},
++		{0xF1,'n',kTilde},{0xF2,'o',kGrave},{0xF3,'o',kAcute},{0xF4,'o',kCirc},{0xF5,'o',kTilde},{0xF6,'o',kDiaer},
++		{0xF9,'u',kGrave},{0xFA,'u',kAcute},{0xFB,'u',kCirc},{0xFC,'u',kDiaer},{0xFD,'y',kAcute},{0xFF,'y',kDiaer},
++		{0x104,'A',kOgonek},{0x105,'a',kOgonek},{0x106,'C',kAcute},{0x107,'c',kAcute},{0x118,'E',kOgonek},{0x119,'e',kOgonek},
++		{0x141,'L',kStroke},{0x142,'l',kStroke},{0x143,'N',kAcute},{0x144,'n',kAcute},{0x15A,'S',kAcute},{0x15B,'s',kAcute},
++		{0x179,'Z',kAcute},{0x17A,'z',kAcute},{0x17B,'Z',kDot},{0x17C,'z',kDot},
++		{0x160,'S',kCaron},{0x161,'s',kCaron},{0x17D,'Z',kCaron},{0x17E,'z',kCaron},{0x10C,'C',kCaron},{0x10D,'c',kCaron},
++		{0xA1,'!',kFlip},{0xBF,'?',kTurn},{0x2026,'.',kDots},{0xA0,' ',kNone},{0xAD,'-',kNone},
++		{0x2018,'\'',kNone},{0x2019,'\'',kNone},{0x201A,',',kNone},{0x201C,'"',kNone},{0x201D,'"',kNone},{0x201E,'"',kNone},{0xB4,'\'',kNone},
++		{0x2013,'-',kNone},{0x2014,'-',kNone},
++	};
++
++	static inline int Level(const Font& f, u32 c)
++	{
++		if (f.keyed && c == f.key) return 0;
++		int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
++		return r > g ? (r > b ? r : b) : (g > b ? g : b);
++	}
++	static inline u32 Empty(const Font& f) { return f.keyed ? f.key : 0; }
++
++	static Cell Take(const Font& f, char c)
++	{
++		Cell o; int i = c - 33, a = (int)f.off[i];
++		o.w = (int)f.off[i + 1] - a; o.h = f.h;
++		if (o.w < 0) o.w = 0;
++		o.px.resize(o.w * o.h);
++		for (int y = 0; y < o.h; y++) for (int x = 0; x < o.w; x++) o.px[y * o.w + x] = f.px[y * f.w + a + x];
++		return o;
++	}
++	static Ink InkOf(const Font& f, const Cell& c, int nMin = 96)
++	{
++		Ink k = { c.w, c.h, 0, 0 };
++		for (int y = 0; y < c.h; y++) for (int x = 0; x < c.w; x++)
++			if (Level(f, c.px[y * c.w + x]) >= nMin)
++			{
++				if (x < k.l) k.l = x;
++				if (x >= k.r) k.r = x + 1;
++				if (y < k.t) k.t = y;
++				if (y >= k.b) k.b = y + 1;
++			}
++		if (k.r <= k.l) { k.l = k.t = 0; k.r = c.w; k.b = c.h; }
++		return k;
++	}
++	static Cell Widen(const Font& f, const Cell& c, int nLeft, int nRight)
++	{
++		Cell o; o.w = c.w + nLeft + nRight; o.h = c.h; o.px.assign(o.w * o.h, Empty(f));
++		for (int y = 0; y < c.h; y++) for (int x = 0; x < c.w; x++) o.px[y * o.w + x + nLeft] = c.px[y * c.w + x];
++		return o;
++	}
++
++	static void Plot(const Font& f, Cell& c, int x, int y, float a)
++	{
++		if (x < 0 || y < 0 || x >= c.w || y >= c.h || a <= 0.02f) return;
++		u32& p = c.px[y * c.w + x];
++		if (f.keyed)
++		{
++			if (a < 0.45f) return;
++			p = 0xffffff;
++			if (x + 1 < c.w && y + 1 < c.h && c.px[(y + 1) * c.w + x + 1] == f.key) c.px[(y + 1) * c.w + x + 1] = 0;
++			return;
++		}
++		int n = (int)(a * 255.0f + 0.5f); if (n > 255) n = 255;
++		if (n > (int)(p & 255)) p = (u32)n * 0x010101u;
++	}
++
++	struct P { float x, y; };
++	// A line of thickness t through n points, round at the ends
++	static void Line(const Font& f, Cell& c, const P* p, int n, float t)
++	{
++		for (int y = 0; y < c.h; y++) for (int x = 0; x < c.w; x++)
++		{
++			int nIn = 0;
++			for (int s = 0; s < 16; s++)
++			{
++				float px = (float)x + ((float)(s & 3) + 0.5f) / 4.0f, py = (float)y + ((float)(s >> 2) + 0.5f) / 4.0f;
++				for (int i = 0; i + 1 < n; i++)
++				{
++					float dx = p[i + 1].x - p[i].x, dy = p[i + 1].y - p[i].y, l = dx * dx + dy * dy;
++					float u = l > 0 ? ((px - p[i].x) * dx + (py - p[i].y) * dy) / l : 0;
++					u = u < 0 ? 0 : u > 1 ? 1 : u;
++					float ex = px - p[i].x - u * dx, ey = py - p[i].y - u * dy;
++					if (ex * ex + ey * ey <= t * t / 4) { nIn++; break; }
++				}
++			}
++			Plot(f, c, x, y, (float)nIn / 16.0f);
++		}
++	}
++	static void Box(const Font& f, Cell& c, float cx, float cy, float d)
++	{
++		for (int y = 0; y < c.h; y++) for (int x = 0; x < c.w; x++)
++		{
++			int nIn = 0;
++			for (int s = 0; s < 16; s++)
++			{
++				float px = fabsf((float)x + ((float)(s & 3) + 0.5f) / 4.0f - cx), py = fabsf((float)y + ((float)(s >> 2) + 0.5f) / 4.0f - cy);
++				if (px <= d / 2 && py <= d / 2 && px + py <= d * 0.85f) nIn++;
++			}
++			Plot(f, c, x, y, (float)nIn / 16.0f);
++		}
++	}
++
++	struct Metrics { int nCapTop, nBase, nXTop; float fStem; };
++	static float StemOf(const Font& f, char c)
++	{
++		Cell l = Take(f, c); Ink k = InkOf(f, l); int y = (k.t + k.b) / 2; float s = 0;
++		for (int x = 0; x < l.w; x++) s += (float)Level(f, l.px[y * l.w + x]) / 255.0f;
++		return s;
++	}
++	static Metrics Measure(const Font& f)
++	{
++		Metrics m; Ink H = InkOf(f, Take(f, 'H')), x = InkOf(f, Take(f, 'x'));
++		m.nCapTop = H.t; m.nBase = H.b; m.nXTop = x.t; m.fStem = StemOf(f, 'l');
++		if (m.fStem < 1.0f) m.fStem = 1.0f;
++		return m;
++	}
++
++	// Rows [t, b) of the letter made to start at n instead
++	static void Squeeze(const Font& f, Cell& c, int t, int b, int n)
++	{
++		Pixels old(c.px);
++		for (int x = 0; x < c.w; x++)
++		{
++			for (int y = 0; y < b; y++) c.px[y * c.w + x] = Empty(f);
++			for (int y = n; y < b; y++)
++			{
++				float a = (float)t + (float)(y - n) * (float)(b - t) / (float)(b - n), z = (float)t + (float)(y + 1 - n) * (float)(b - t) / (float)(b - n);
++				if (f.keyed) { c.px[y * c.w + x] = old[(int)((a + z) / 2) * c.w + x]; continue; }
++				float s = 0;
++				for (int k = (int)a; k < b && (float)k < z; k++)
++				{
++					float lo = (float)k > a ? (float)k : a, hi = (float)(k + 1) < z ? (float)(k + 1) : z;
++					if (hi > lo) s += (hi - lo) * (float)(old[k * c.w + x] & 255);
++				}
++				int v = (int)(s / (z - a) + 0.5f); if (v > 255) v = 255;
++				c.px[y * c.w + x] = (u32)v * 0x010101u;
++			}
++		}
++	}
++
++	static Cell Marked(const Font& f, const Metrics& m, char cBase, int nMark)
++	{
++		Cell c = Take(f, cBase);
++		if (nMark == kNone) return c;
++		if (nMark == kDots)
++		{
++			Cell o = Widen(f, c, 0, 2 * c.w);
++			for (int y = 0; y < c.h; y++) for (int x = 0; x < c.w; x++) o.px[y * o.w + x + c.w] = o.px[y * o.w + x + 2 * c.w] = c.px[y * c.w + x];
++			return o;
++		}
++		Ink k = InkOf(f, c, 40);
++		if (nMark == kFlip || nMark == kTurn)
++		{
++			// upside down, its top level with the small letters
++			Cell o; o.w = c.w; o.h = c.h; o.px.assign(c.px.size(), Empty(f));
++			int nTop = m.nXTop; if (nTop + k.b - k.t > c.h) nTop = c.h - (k.b - k.t);
++			if (nTop < 0) nTop = 0;
++			for (int y = k.t; y < k.b; y++) for (int x = 0; x < c.w; x++)
++			{
++				int sx = nMark == kTurn ? k.l + k.r - 1 - x : x, dy = nTop + k.b - 1 - y;
++				if (sx < 0 || sx >= c.w || dy >= c.h) continue;
++				o.px[dy * c.w + x] = c.px[y * c.w + sx];
++			}
++			return o;
++		}
++		const bool bCap = cBase >= 'A' && cBase <= 'Z';
++		const float fCap = (float)(m.nBase - m.nCapTop);
++		float t = m.fStem * 0.72f; if (t < 1.1f) t = 1.1f;
++
++		if (nMark == kOgonek || nMark == kCedilla)
++		{
++			float d = (float)(c.h - m.nBase); if (d > fCap * 0.32f) d = fCap * 0.32f;
++			if (t > d * 0.55f) t = d * 0.55f;
++			if (t < 1.0f) t = 1.0f;
++			float b = (float)k.b, x;
++			if (k.b > m.nBase + 1) b = (float)m.nBase;
++			if (nMark == kOgonek)
++			{
++				x = (float)k.r - m.fStem * 0.5f;
++				P p[] = { { x, b - 0.5f }, { x - d * 0.35f, b + d * 0.45f }, { x + d * 0.1f, b + d - t / 2 }, { x + d * 0.35f, b + d - t / 2 } };
++				c = Widen(f, c, 0, 1);
++				Line(f, c, p, 4, t);
++			}
++			else
++			{
++				x = (float)(k.l + k.r) / 2;
++				P p[] = { { x, b - 0.5f }, { x + d * 0.3f, b + d * 0.45f }, { x + d * 0.05f, b + d - t / 2 }, { x - d * 0.4f, b + d - t / 2 } };
++				Line(f, c, p, 4, t);
++			}
++			return c;
++		}
++		if (nMark == kStroke)
++		{
++			int n = (int)(m.fStem * 0.6f + 1.0f);
++			c = Widen(f, c, n - (bCap ? 1 : 0) > 0 ? n - (bCap ? 1 : 0) : 0, bCap ? 0 : n);
++			k = InkOf(f, c, 40);
++			float x = (float)k.l + m.fStem / 2, y = (float)(k.t + k.b) / 2, r = m.fStem / 2 + (float)n - 0.3f;
++			P p[] = { { x - r, y + r * 0.55f }, { x + r, y - r * 0.55f } };
++			Line(f, c, p, 2, t);
++			return c;
++		}
++
++		// A mark above: room is made on a capital, and the dot of the i goes
++		int nTop;	// where the letter starts
++		if (bCap)
++		{
++			int nMarkH = (int)(fCap * 0.24f + 0.5f); if (nMarkH < 2) nMarkH = 2;
++			int nGap = (int)(fCap * 0.07f + 0.5f); if (nGap < 1) nGap = 1;
++			nTop = m.nCapTop;
++			if (nTop < nMarkH + nGap)
++			{
++				nTop = nMarkH + nGap;
++				Squeeze(f, c, k.t, m.nBase, nTop + (k.t - m.nCapTop > 0 ? k.t - m.nCapTop : 0));
++			}
++		}
++		else
++		{
++			nTop = m.nXTop;
++			if (cBase == 'i')
++				for (int y = 0; y < m.nXTop; y++) for (int x = 0; x < c.w; x++) c.px[y * c.w + x] = Empty(f);
++		}
++		k = InkOf(f, c, 40);
++		float fGap = fCap * 0.06f; if (fGap < 1.0f) fGap = 1.0f;
++		float yb = (float)nTop - fGap, mh = fCap * (bCap ? 0.24f : 0.27f);
++		if (mh > yb) mh = yb;
++		if (mh < 2.0f) mh = 2.0f;
++		if (t > mh * 0.62f) t = mh * 0.62f;
++		if (t < 1.1f) t = 1.1f;
++		float yt = yb - mh, cx = (float)(k.l + k.r) / 2, fHalf;
++		float d = m.fStem < mh * 0.85f ? m.fStem : mh * 0.85f; if (d < 1.4f) d = 1.4f;
++		float fSpread = d / 2 + (d * 0.4f > 0.75f ? d * 0.4f : 0.75f);
++		switch (nMark)
++		{
++			case kAcute: case kGrave: fHalf = mh * 0.5f + t / 2; break;
++			case kCirc: case kCaron: fHalf = mh * 0.8f + t / 2; break;
++			case kTilde: fHalf = mh * 1.0f + t / 2; break;
++			case kDiaer: fHalf = fSpread + d / 2; break;
++			case kRing: fHalf = mh * 0.62f; break;
++			default: fHalf = d / 2; break;
++		}
++		int nl = (int)ceilf(fHalf - cx), nr = (int)ceilf(cx + fHalf - (float)c.w);
++		if (nl > 0 || nr > 0)
++		{
++			nl = nl > nr ? nl : nr; if (nl < 0) nl = 0;
++			c = Widen(f, c, nl, nl); cx += (float)nl;
++		}
++		switch (nMark)
++		{
++			case kAcute: { P p[] = { { cx - mh * 0.3f, yb - t / 2 }, { cx + mh * 0.45f, yt + t / 2 } }; Line(f, c, p, 2, t); break; }
++			case kGrave: { P p[] = { { cx + mh * 0.3f, yb - t / 2 }, { cx - mh * 0.45f, yt + t / 2 } }; Line(f, c, p, 2, t); break; }
++			case kCirc:  { P p[] = { { cx - mh * 0.75f, yb - t / 2 }, { cx, yt + t / 2 }, { cx + mh * 0.75f, yb - t / 2 } }; Line(f, c, p, 3, t * 0.9f); break; }
++			case kCaron: { P p[] = { { cx - mh * 0.75f, yt + t / 2 }, { cx, yb - t / 2 }, { cx + mh * 0.75f, yt + t / 2 } }; Line(f, c, p, 3, t * 0.9f); break; }
++			case kTilde:
++			{
++				P p[9]; float cy = (yt + yb) / 2, a = (mh - t) / 2; if (a < 0.4f) a = 0.4f;
++				for (int i = 0; i < 9; i++) { float u = (float)i / 8.0f; p[i].x = cx + (u - 0.5f) * 2.0f * mh; p[i].y = cy - a * sinf(u * 6.2832f); }
++				Line(f, c, p, 9, t * 0.85f); break;
++			}
++			case kDiaer: Box(f, c, cx - fSpread, yb - d / 2, d); Box(f, c, cx + fSpread, yb - d / 2, d); break;
++			case kDot:   Box(f, c, cx, yb - d / 2, d); break;
++			case kRing:
++			{
++				P p[13]; float s = t * 0.7f; if (s < 1.0f) s = 1.0f;
++				float r = mh * 0.62f - s / 2, cy = yb + fGap * 0.5f - mh * 0.62f; if (r < 0.8f) r = 0.8f;
++				for (int i = 0; i < 13; i++) { p[i].x = cx + r * cosf(i * 0.5236f); p[i].y = cy + r * sinf(i * 0.5236f); }
++				Line(f, c, p, 13, s); break;
++			}
++		}
++		return c;
++	}
++
++	// From the TrueType font: as tall, as wide and as heavy as the game's letters
++	struct Match { bool ok; float sx, sy, fBold; int nLeft, nRight; };
++	static Match Matching(const Font& f, const Metrics& m)
++	{
++		Match r; r.ok = false; int w, h, x, y;
++		unsigned char* p = nolf_glyph_coverage('H', 1.0f / 16, 1.0f / 16, &w, &h, &x, &y);	// font units / 16
++		if (!p) return r;
++		free(p);
++		r.sy = (float)(m.nBase - m.nCapTop) / (float)(h * 16);
++		if (!(p = nolf_glyph_coverage('n', 1.0f / 16, 1.0f / 16, &w, &h, &x, &y))) return r;
++		free(p);
++		Cell n = Take(f, 'n'); Ink k = InkOf(f, n);
++		r.sx = (float)(k.r - k.l) / (float)(w * 16);
++		if (!(p = nolf_glyph_coverage('l', 1.0f / 16, 1.0f / 16, &w, &h, &x, &y))) return r;
++		free(p);
++		if (r.sx < r.sy * 0.6f) r.sx = r.sy * 0.6f;
++		if (r.sx > r.sy * 1.2f) r.sx = r.sy * 1.2f;
++		r.fBold = m.fStem - (float)(w * 16) * r.sx; if (r.fBold < 0) r.fBold = 0;
++		r.sx *= 1.0f - 0.5f * r.fBold / (float)(k.r - k.l);
++		r.nLeft = k.l > 0 ? k.l : 1; r.nRight = n.w - k.r > 0 ? n.w - k.r : 1; r.ok = true;
++		return r;
++	}
++	static Cell FromTrueType(const Font& f, const Metrics& m, const Match& q, unsigned cp)
++	{
++		Cell o; o.w = 0; o.h = f.h; int w, h, x0, y0;
++		if (!q.ok) return o;
++		float sy = q.sy;
++		unsigned char* p = nolf_glyph_coverage(cp, q.sx * 4, sy, &w, &h, &x0, &y0);
++		if (!p) return o;
++		if (m.nBase + y0 < 0)
++		{
++			free(p); sy *= (float)m.nBase / (float)-y0;
++			if (!(p = nolf_glyph_coverage(cp, q.sx * 4, sy, &w, &h, &x0, &y0))) return o;
++		}
++		int nBold = (int)(q.fBold * 4 + 0.5f), nInk = (w + nBold + 3) / 4;
++		o.w = q.nLeft + nInk + q.nRight; o.px.assign(o.w * o.h, Empty(f));
++		for (int y = 0; y < h; y++) for (int x = 0; x < nInk; x++)
++		{
++			int s = 0;
++			for (int i = 0; i < 4; i++)
++			{
++				int best = 0;
++				for (int d = 0; d <= nBold; d++) { int u = x * 4 + i - d; if (u >= 0 && u < w && p[y * w + u] > best) best = p[y * w + u]; }
++				s += best;
++			}
++			Plot(f, o, q.nLeft + x, m.nBase + y0 + y, (float)s / 1020.0f);
++		}
++		free(p);
++		return o;
++	}
++
++	// The image of the characters 0x80-0xFF side by side; aOff has 129 entries
++	static void Build(const Font& f, Pixels& aPixels, int& nWidth, u32* aOff)
++	{
++		Metrics m = Measure(f); Match q = Matching(f, m);
++		Cell* aCells = new Cell[128];
++		aOff[0] = 0;
++		for (int i = 0; i < 128; i++)
++		{
++			unsigned cp = nolf_codepage_to_unicode(128 + i); Cell& c = aCells[i]; c.w = 0; c.h = f.h;
++			const Recipe* r = 0;
++			for (unsigned k = 0; k < sizeof(s_aRecipes) / sizeof(s_aRecipes[0]); k++) if (s_aRecipes[k].cp == cp) r = &s_aRecipes[k];
++			if (r && r->base != ' ') c = Marked(f, m, r->base, r->mark);
++			else if (r) { c.w = m.nBase - m.nCapTop > 2 ? (m.nBase - m.nCapTop) / 2 : 1; c.px.assign(c.w * c.h, Empty(f)); }
++			else if (cp >= 0xA0) c = FromTrueType(f, m, q, cp);
++			if ((int)aOff[i] + c.w > 4096) c.w = 0;
++			aOff[i + 1] = aOff[i] + c.w;
++		}
++		nWidth = (int)aOff[128]; aPixels.assign(nWidth * f.h, Empty(f));
++		for (int i = 0; i < 128; i++)
++		{
++			const Cell& c = aCells[i];
++			for (int y = 0; c.w && y < f.h; y++) memcpy(&aPixels[y * nWidth + aOff[i]], &c.px[y * c.w], c.w * 4);
++		}
++		delete[] aCells;
++	}
++}
++
++#endif
 diff --git a/lithshared/lithfontmgr/lithbitmapfont.cpp b/lithshared/lithfontmgr/lithbitmapfont.cpp
-index 6d7954e..5ba27e9 100644
+index 6d7954e..2ff76e8 100644
 --- a/lithshared/lithfontmgr/lithbitmapfont.cpp
 +++ b/lithshared/lithfontmgr/lithbitmapfont.cpp
-@@ -64,6 +64,96 @@ LithBitmapFont::~LithBitmapFont()
+@@ -8,6 +8,9 @@
+ //*********************************************************************************
+ 
+ #include "lithbitmapfont.h"
++#ifdef NOLFSRC_VITA
++#include "extraglyphs.h"
++#endif
+ 
+ // NOTE: 18/25 functions are byte-identical to the shipped object. The other
+ // seven (Init's file helpers, the string measurers and the two _Draw workers)
+@@ -52,6 +55,10 @@ LithBitmapFont::LithBitmapFont()
+ 	m_nY = 0;
+ 	m_nExtraLetterSpace = 0;
+ 	m_nWaitLines = 1;
++#ifdef NOLFSRC_VITA
++	m_aExtra[0] = m_aExtra[1] = LTNULL;
++	memset(m_aExtraOff, 0, sizeof(m_aExtraOff));
++#endif
+ }
+ 
+ //*********************************************************************************
+@@ -64,6 +71,159 @@ LithBitmapFont::~LithBitmapFont()
  
  //*********************************************************************************
  
 +#ifdef NOLFSRC_VITA
 +// How large the next font is made (the client shell sets it)
 +float g_fLithFontScale = 1.0f;
++
++// All the pixels of a surface at once (clientinterface.cpp)
++extern "C" int nolf_surface_pixels(HSURFACE hSurface, uint32 *pPixels, int bWrite);
++// The font's image while CalcOffsets looks for the gaps between the letters
++static uint32 *s_pScan = LTNULL;
 +
 +// The font's image made larger, letter by letter so that none takes a column
 +// of its neighbour's. Bilinear; an image for colour keying keeps hard edges.
@@ -3396,17 +3989,13 @@ index 6d7954e..5ba27e9 100644
 +	HSURFACE hNew = m_pClient->CreateSurface(nw, nh);
 +	if (!hNew) return LTFALSE;
 +	uint32* pOld = new uint32[w * h];
-+	for (int y = 0; y < h; y++)
-+		for (int x = 0; x < w; x++)
-+		{
-+			HLTCOLOR c = 0;
-+			m_pClient->GetPixel(m_pFont, x, y, &c);
-+			pOld[y * w + x] = c & 0xffffff;
-+		}
++	memset(pOld, 0, w * h * sizeof(uint32));
++	nolf_surface_pixels(m_pFont, pOld, 0);
++	for (int i = 0; i < w * h; i++) pOld[i] &= 0xffffff;
 +
 +	const uint32 nKey = m_bChromaKey ? (m_hTransColor & 0xffffff) : 0xffffffff;
-+	LTRect rcAll(0, 0, nw, nh);
-+	m_pClient->FillRect(hNew, &rcAll, m_bChromaKey ? m_hTransColor : SETRGB(0, 0, 0));
++	uint32* pNew = new uint32[nw * nh];
++	for (int i = 0; i < nw * nh; i++) pNew[i] = m_bChromaKey ? m_hTransColor : SETRGB(0, 0, 0);
 +	for (int i = 0; i < LTF_NUM_TOTAL_CHARS; i++)
 +	{
 +		const int x0 = (int)m_lfOD.pOffsets[i], x1 = (int)m_lfOD.pOffsets[i + 1];
@@ -3441,10 +4030,12 @@ index 6d7954e..5ba27e9 100644
 +				if (nr > 255) nr = 255;
 +				if (ng > 255) ng = 255;
 +				if (nb > 255) nb = 255;
-+				if (nr | ng | nb || m_bChromaKey) m_pClient->SetPixel(hNew, x, y, SETRGB(nr, ng, nb));
++				if (nr | ng | nb || m_bChromaKey) pNew[y * nw + x] = SETRGB(nr, ng, nb);
 +			}
 +		}
 +	}
++	nolf_surface_pixels(hNew, pNew, 1);
++	delete[] pNew;
 +	delete[] pOld;
 +
 +	m_pClient->DeleteSurface(m_pFont);
@@ -3462,21 +4053,164 @@ index 6d7954e..5ba27e9 100644
 +
 +//*********************************************************************************
 +
++// The letters 0x80-0xFF of the language in use (extraglyphs.h)
++void LithBitmapFont::AddLanguageLetters()
++{
++	if ((m_nGroupFlags & LTF_INCLUDE_ALL) != LTF_INCLUDE_ALL) return;
++
++	extraglyphs::Font f;
++	f.w = (int)m_nSurfWidth; f.h = (int)m_nSurfHeight;
++	f.keyed = m_bChromaKey != LTFALSE; f.key = m_hTransColor & 0xffffff;
++	f.px.resize(f.w * f.h);
++	if (f.w * f.h <= 0 || !nolf_surface_pixels(m_pFont, (uint32*)&f.px[0], 0)) return;
++	for (int i = 0; i < f.w * f.h; i++) f.px[i] &= 0xffffff;
++	for (int i = 0; i <= LTF_NUM_TOTAL_CHARS; i++)
++	{
++		if (m_lfOD.pOffsets[i] > m_nSurfWidth || (i && m_lfOD.pOffsets[i] < m_lfOD.pOffsets[i - 1])) return;
++		f.off[i] = m_lfOD.pOffsets[i];
++	}
++
++	extraglyphs::Pixels aPixels;
++	int w = 0;
++	uint32 aOff[129];
++	extraglyphs::Build(f, aPixels, w, (extraglyphs::u32*)aOff);
++	if (w <= 0) return;
++	// Two images: a whole alphabet of the title's letters is wider than the
++	// 2048 pixels a texture may have
++	const uint32 nEmpty = m_bChromaKey ? f.key : 0;
++	for (int n = 0; n < 2; n++)
++	{
++		int x0 = (int)aOff[n * 64], nPart = (int)aOff[n * 64 + 64] - x0;
++		if (nPart <= 0 || !(m_aExtra[n] = m_pClient->CreateSurface(nPart, f.h))) continue;
++		uint32* pPart = new uint32[nPart * f.h];
++		for (int y = 0; y < f.h; y++)
++			for (int x = 0; x < nPart; x++)
++			{
++				uint32 c = aPixels[y * w + x0 + x];
++				pPart[y * nPart + x] = c != nEmpty ? c : m_bChromaKey ? m_hTransColor : SETRGB(0, 0, 0);
++			}
++		nolf_surface_pixels(m_aExtra[n], pPart, 1);
++		delete[] pPart;
++	}
++	memcpy(m_aExtraOff, aOff, sizeof(m_aExtraOff));
++}
++
++// The image a character is in and its columns; LTFALSE: it has none
++LTBOOL LithBitmapFont::CharImage(char ch, HSURFACE& hSurf, uint32& nLeft, uint32& nRight)
++{
++	uint32 c = (uint8)ch;
++	if (c >= 128)
++	{
++		int n = c >= 192;
++		if (!m_aExtra[n] || m_aExtraOff[c - 127] == m_aExtraOff[c - 128]) return LTFALSE;
++		hSurf = m_aExtra[n]; nLeft = m_aExtraOff[c - 128] - m_aExtraOff[n * 64]; nRight = m_aExtraOff[c - 127] - m_aExtraOff[n * 64];
++		return LTTRUE;
++	}
++	if (c - 33 >= LTF_NUM_TOTAL_CHARS) return LTFALSE;
++	hSurf = m_pFont; nLeft = m_lfOD.pOffsets[c - 33]; nRight = m_lfOD.pOffsets[c - 32];
++	return LTTRUE;
++}
++
++//*********************************************************************************
++
 +#endif
  LTBOOL LithBitmapFont::Init(ILTClient *pClient, LITHFONTCREATESTRUCT *lfCS)
  {
  	if (LithFont::Init(pClient, lfCS))
-@@ -101,6 +191,9 @@ LTBOOL LithBitmapFont::Init(ILTClient *pClient, LITHFONTCREATESTRUCT *lfCS)
+@@ -92,7 +252,15 @@ LTBOOL LithBitmapFont::Init(ILTClient *pClient, LITHFONTCREATESTRUCT *lfCS)
+ 
+ 				if (!LoadOffsets())
+ 				{
++#ifdef NOLFSRC_VITA
++					s_pScan = new uint32[m_nSurfWidth * m_nSurfHeight + 1];
++					if (!nolf_surface_pixels(m_pFont, s_pScan, 0)) { delete[] s_pScan; s_pScan = LTNULL; }
++					LTBOOL bOffsets = CalcOffsets(lfCS->nFixedPitch);
++					delete[] s_pScan; s_pScan = LTNULL;
++					if (!bOffsets)
++#else
+ 					if (!CalcOffsets(lfCS->nFixedPitch))
++#endif
+ 					{
+ 						Free();
+ 						return LTFALSE;
+@@ -101,6 +269,10 @@ LTBOOL LithBitmapFont::Init(ILTClient *pClient, LITHFONTCREATESTRUCT *lfCS)
  					SaveOffsets();
  				}
  
 +#ifdef NOLFSRC_VITA
 +				if (g_fLithFontScale > 1.01f) Enlarge(g_fLithFontScale);
++				AddLanguageLetters();
 +#endif
  				CalcAvgWidth();
  
  				return LTTRUE;
-@@ -811,7 +904,8 @@ void LithBitmapFont::Draw_Method_Timed()
+@@ -122,6 +294,15 @@ void LithBitmapFont::Free()
+ 			m_pClient->DeleteSurface(m_pFont);
+ 			m_pFont = LTNULL;
+ 		}
++#ifdef NOLFSRC_VITA
++		for (int n = 0; n < 2; n++)
++			if (m_aExtra[n])
++			{
++				m_pClient->DeleteSurface(m_aExtra[n]);
++				m_aExtra[n] = LTNULL;
++			}
++		memset(m_aExtraOff, 0, sizeof(m_aExtraOff));
++#endif
+ 
+ 		m_temp_lfSD.szPrevString = LTNULL;
+ 
+@@ -280,6 +461,10 @@ void LithBitmapFont::SetDrawData(HSURFACE pDest, char *szString, LITHFONTDRAWDAT
+ 
+ 	if (m_pFont)
+ 		m_pClient->SetSurfaceAlpha(m_pFont, m_lfDD->fAlpha);
++#ifdef NOLFSRC_VITA
++	for (int n = 0; n < 2; n++) if (m_aExtra[n])
++		m_pClient->SetSurfaceAlpha(m_aExtra[n], m_lfDD->fAlpha);
++#endif
+ }
+ 
+ //*********************************************************************************
+@@ -456,6 +641,10 @@ uint32 LithBitmapFont::FindOffset(uint32 nStartPos)
+ 		for (uint32 y = 0; y < m_nSurfHeight; y++)
+ 		{
+ 			HLTCOLOR nColor;
++#ifdef NOLFSRC_VITA
++			if (s_pScan && nStartPos < m_nSurfWidth) nColor = s_pScan[y * m_nSurfWidth + nStartPos];
++			else
++#endif
+ 			m_pClient->GetPixel(m_pFont, nStartPos, y, &nColor);
+ 
+ 			if (GETR(nColor) == nRed && GETG(nColor) == nGreen && GETB(nColor) == nBlue)
+@@ -625,6 +814,13 @@ uint32 LithBitmapFont::GetStringLength(uint32 nIndex1, uint32 nIndex2, LTBOOL bI
+ 
+ 			if ((uint32)nChar < LTF_NUM_TOTAL_CHARS)
+ 				nWidth += m_lfOD.pWidths[nChar] + m_nExtraLetterSpace;
++#ifdef NOLFSRC_VITA
++			else if ((uint8)c >= 128)
++			{
++				HSURFACE hSurf; uint32 nLeft, nRight;
++				if (CharImage(c, hSurf, nLeft, nRight)) nWidth += nRight - nLeft + m_nExtraLetterSpace;
++			}
++#endif
+ 		}
+ 	}
+ 
+@@ -677,6 +873,13 @@ void LithBitmapFont::SetFormatData(uint32 nFormatWidth)
+ 
+ 			if ((uint32)nChar < LTF_NUM_TOTAL_CHARS)
+ 				nWidth += m_lfOD.pWidths[nChar] + m_nExtraLetterSpace;
++#ifdef NOLFSRC_VITA
++			else if ((uint8)c >= 128)
++			{
++				HSURFACE hSurf; uint32 nLeft, nRight;
++				if (CharImage(c, hSurf, nLeft, nRight)) nWidth += nRight - nLeft + m_nExtraLetterSpace;
++			}
++#endif
+ 		}
+ 
+ 		if (nWidth > nFormatWidth && nLastSpace && nFormatWidth)
+@@ -811,7 +1014,8 @@ void LithBitmapFont::Draw_Method_Timed()
  
  	// Figure out which line we're currently drawing
  	LTFLOAT fTime = 0.0f;
@@ -3486,6 +4220,51 @@ index 6d7954e..5ba27e9 100644
  	{
  		if (m_dwFlags & LTF_TIMED_LETTERS)
  			fTime += m_lfFD->pTimes[i];
+@@ -1026,6 +1230,23 @@ void LithBitmapFont::_Draw(int nX, int nY, uint32 nIndex1, uint32 nIndex2)
+ 			nX += m_lfOD.pWidths[nChar] + m_nExtraLetterSpace;
+ 			nIndex1++;
+ 		}
++#ifdef NOLFSRC_VITA
++		else if ((uint8)c >= 128)
++		{
++			HSURFACE hSurf; uint32 nLeft, nRight;
++			if (CharImage(c, hSurf, nLeft, nRight))
++			{
++				m_rRect.left = nLeft;
++				m_rRect.right = nRight;
++				if (m_bChromaKey)
++					m_pClient->DrawSurfaceToSurfaceTransparent(m_pDest, hSurf, &m_rRect, nX, nY, m_hTransColor);
++				else
++					m_pClient->DrawSurfaceToSurface(m_pDest, hSurf, &m_rRect, nX, nY);
++				nX += nRight - nLeft + m_nExtraLetterSpace;
++			}
++			nIndex1++;
++		}
++#endif
+ 		else
+ 			nIndex1++;
+ 	}
+@@ -1074,6 +1295,20 @@ void LithBitmapFont::_DrawSolid(int nX, int nY, uint32 nIndex1, uint32 nIndex2)
+ 			nX += m_lfOD.pWidths[nChar] + m_nExtraLetterSpace;
+ 			nIndex1++;
+ 		}
++#ifdef NOLFSRC_VITA
++		else if ((uint8)c >= 128)
++		{
++			HSURFACE hSurf; uint32 nLeft, nRight;
++			if (CharImage(c, hSurf, nLeft, nRight))
++			{
++				m_rRect.left = nLeft;
++				m_rRect.right = nRight;
++				m_pClient->DrawSurfaceSolidColor(m_pDest, hSurf, &m_rRect, nX, nY, m_hTransColor, m_lfDD->hColor);
++				nX += nRight - nLeft + m_nExtraLetterSpace;
++			}
++			nIndex1++;
++		}
++#endif
+ 		else
+ 			nIndex1++;
+ 	}
 diff --git a/lithshared/lithfontmgr/lithfontmgr.cpp b/lithshared/lithfontmgr/lithfontmgr.cpp
 index fd1e240..a62fdc9 100644
 --- a/lithshared/lithfontmgr/lithfontmgr.cpp
@@ -3524,6 +4303,69 @@ index 829fc1a..1475f50 100644
  	{
  		if (nWidth < m_lfFD->pWidths[i])
  			nWidth = m_lfFD->pWidths[i];
+diff --git a/lithshared/ltguimgr/ltguicyclectrl.cpp b/lithshared/ltguimgr/ltguicyclectrl.cpp
+index 6042d16..57e27f2 100644
+--- a/lithshared/ltguimgr/ltguicyclectrl.cpp
++++ b/lithshared/ltguimgr/ltguicyclectrl.cpp
+@@ -102,7 +102,12 @@ void CLTGUICycleCtrl::Render(HSURFACE hDestSurf)
+ 
+ 	HLTCOLOR color = GetCurrentColor();
+ 
++#ifdef NOLFSRC_VITA
++	CLTGUIFont *pHeader = m_nAlign == LTF_JUSTIFY_RIGHT ? m_pFont : CLTGUIFont::Fitting(m_pFont, m_hHeaderText, m_nHeaderWidth + (m_nAlign == LTF_JUSTIFY_LEFT ? m_nSpacerWidth - 4 : 0));
++	pHeader->Draw(m_hHeaderText, hDestSurf, nHeaderX, m_pos.y + (m_pFont->GetHeight() - pHeader->GetHeight()) / 2, nHeaderJustify, color);
++#else
+ 	m_pFont->Draw(m_hHeaderText, hDestSurf, nHeaderX, m_pos.y, nHeaderJustify, color);
++#endif
+ 	m_pFont->Draw(m_stringArray[m_nSelIndex], hDestSurf, nStringX, m_pos.y, nStringJustify, color);
+ }
+ 
+diff --git a/lithshared/ltguimgr/ltguifont.cpp b/lithshared/ltguimgr/ltguifont.cpp
+index 1297928..0c7b4f1 100644
+--- a/lithshared/ltguimgr/ltguifont.cpp
++++ b/lithshared/ltguimgr/ltguifont.cpp
+@@ -11,6 +11,24 @@
+ 
+ LTBOOL CLTGUIFont::s_bWrapUseSpaces = LTTRUE;
+ 
++#ifdef NOLFSRC_VITA
++CLTGUIFont *CLTGUIFont::s_aFit[CLTGUIFont::kFitFonts];
++
++CLTGUIFont *CLTGUIFont::Fitting(CLTGUIFont *pFont, HSTRING hText, int nWidth)
++{
++	if (!pFont || !hText || nWidth <= 0 || pFont->GetTextExtents(hText).x <= nWidth)
++		return pFont;
++	CLTGUIFont *pBest = pFont;
++	for (int i = 0; i < kFitFonts; i++)
++	{
++		if (!s_aFit[i] || s_aFit[i]->GetHeight() >= pBest->GetHeight()) continue;
++		pBest = s_aFit[i];
++		if (pBest->GetTextExtents(hText).x <= nWidth) break;
++	}
++	return pBest;
++}
++#endif
++
+ //////////////////////////////////////////////////////////////////////
+ // Construction/Destruction
+ //////////////////////////////////////////////////////////////////////
+diff --git a/lithshared/ltguimgr/ltguisliderctrl.cpp b/lithshared/ltguimgr/ltguisliderctrl.cpp
+index c612e18..254faea 100644
+--- a/lithshared/ltguimgr/ltguisliderctrl.cpp
++++ b/lithshared/ltguimgr/ltguisliderctrl.cpp
+@@ -153,7 +153,12 @@ void CLTGUISliderCtrl::RenderSliderText(HSURFACE hDestSurf)
+ 
+ 	HLTCOLOR color = GetCurrentColor();
+ 
++#ifdef NOLFSRC_VITA
++	CLTGUIFont *pLabel = CLTGUIFont::Fitting(m_pFont, m_hText, m_nSliderOffset - 4);
++	pLabel->Draw(m_hText, hDestSurf, x, y + (m_pFont->GetHeight() - pLabel->GetHeight()) / 2, m_nAlignment, color);
++#else
+ 	m_pFont->Draw(m_hText, hDestSurf, x, y, m_nAlignment, color);
++#endif
+ 
+ 	if (m_bNumDisplay)
+ 		DrawNumDisplay(hDestSurf);
 diff --git a/lithshared/rezmgr/rezfile.cpp b/lithshared/rezmgr/rezfile.cpp
 index bbd3868..cd05871 100644
 --- a/lithshared/rezmgr/rezfile.cpp
@@ -3593,10 +4435,10 @@ index 55b2c90..ba68a81 100644
  END
 diff --git a/modern/cres/p8.h b/modern/cres/p8.h
 new file mode 100644
-index 0000000..133d2c6
+index 0000000..f5fa61f
 --- /dev/null
 +++ b/modern/cres/p8.h
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,22 @@
 +// p8.h -- string IDs of the Vita port's own options; range 31700-31799.
 +
 +#ifndef P8_STRINGS_H
@@ -3606,14 +4448,25 @@ index 0000000..133d2c6
 +#define IDS_P8_HELP_MENU_TEXT		31701
 +#define IDS_P8_HUD_OPACITY			31702
 +#define IDS_P8_HELP_HUD_OPACITY		31703
++#define IDS_P8_LANGUAGE				31704
++#define IDS_P8_HELP_LANGUAGE		31705
++#define IDS_P8_LANG_AUTO			31706
++#define IDS_P8_LANG_EN				31707
++#define IDS_P8_LANG_FR				31708
++#define IDS_P8_LANG_DE				31709
++#define IDS_P8_LANG_IT				31710
++#define IDS_P8_LANG_ES				31711
++#define IDS_P8_LANG_PL				31712
++#define IDS_P8_LANG_SV				31713
++#define IDS_P8_LANG_RU				31714
 +
 +#endif // P8_STRINGS_H
 diff --git a/modern/cres/p8.rc b/modern/cres/p8.rc
 new file mode 100644
-index 0000000..dc8b7a1
+index 0000000..73be8ec
 --- /dev/null
 +++ b/modern/cres/p8.rc
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,22 @@
 +// p8.rc -- strings of the Vita port's own options.  IDs in p8.h.
 +
 +#include "p8.h"
@@ -3624,6 +4477,17 @@ index 0000000..dc8b7a1
 +    IDS_P8_HELP_MENU_TEXT       "How large the menus' text is drawn. 100 is the original size."
 +    IDS_P8_HUD_OPACITY          "HUD opacity"
 +    IDS_P8_HELP_HUD_OPACITY     "How solid the HUD displays are drawn. 100 is the original look."
++    IDS_P8_LANGUAGE             "Text language"
++    IDS_P8_HELP_LANGUAGE        "The language of the menus, messages and subtitles. The voices stay in English."
++    IDS_P8_LANG_AUTO            "As the console"
++    IDS_P8_LANG_EN              "English"
++    IDS_P8_LANG_FR              "French"
++    IDS_P8_LANG_DE              "Deutsch"
++    IDS_P8_LANG_IT              "Italiano"
++    IDS_P8_LANG_ES              "Spanish"
++    IDS_P8_LANG_PL              "Polski"
++    IDS_P8_LANG_SV              "Svenska"
++    IDS_P8_LANG_RU              "Russian"
 +END
 diff --git a/modern/cshell/p1_config.cpp b/modern/cshell/p1_config.cpp
 index b9d8cd6..7fd40eb 100644
@@ -3669,7 +4533,7 @@ index 354bacc..7e14d81 100644
  
  	if (!s_liFreq.QuadPart || s_nSuspended || nFPS <= 0)
 diff --git a/modern/cshell/p3_folderinterface.cpp b/modern/cshell/p3_folderinterface.cpp
-index d2e3bae..6daa71e 100644
+index d2e3bae..9e71364 100644
 --- a/modern/cshell/p3_folderinterface.cpp
 +++ b/modern/cshell/p3_folderinterface.cpp
 @@ -14,6 +14,10 @@
@@ -3683,20 +4547,28 @@ index d2e3bae..6daa71e 100644
  
  namespace
  {
-@@ -28,6 +32,10 @@ namespace
+@@ -28,6 +32,11 @@ namespace
  CFolderInterface::CFolderInterface()
  {
  	m_nHUDScale = 50;
 +#ifdef NOLFSRC_VITA
 +	m_nHUDOpacity = 60;
 +	m_nMenuText = 120;
++	m_nLanguage = 0;
 +#endif
  	m_nFramerate = 3;
  	m_bShowFramerate = LTFALSE;
  	m_bCinematics4x3 = LTFALSE;
-@@ -50,17 +58,35 @@ LTBOOL CFolderInterface::Build()
+@@ -49,18 +58,42 @@ LTBOOL CFolderInterface::Build()
+ 	kGap = P3_MenuLen(kGap);
  	kWidth = P3_MenuLen(kWidth);
  
++#ifdef NOLFSRC_VITA
++	CCycleCtrl *pLanguage = AddCycleItem(IDS_P8_LANGUAGE, IDS_P8_HELP_LANGUAGE, kGap - 25, 25, &m_nLanguage);
++	for (int i = 0; i < P8_Languages(); i++)
++		pLanguage->AddString(P8_LanguageName(i));
++#endif
++
  	CSliderCtrl *pSlider = AddSlider(IDS_P3_HUD_SCALE, IDS_P3_HELP_HUD_SCALE, kGap, kWidth, &m_nHUDScale);
 +#ifdef NOLFSRC_VITA
 +	pSlider->SetSliderRange(100, 200);
@@ -3730,11 +4602,12 @@ index d2e3bae..6daa71e 100644
  
  	CToggleCtrl *pToggle;
  
-@@ -87,7 +113,13 @@ void CFolderInterface::OnFocus(LTBOOL bFocus)
+@@ -87,7 +120,14 @@ void CFolderInterface::OnFocus(LTBOOL bFocus)
  {
  	if (bFocus)
  	{
 +#ifdef NOLFSRC_VITA
++		m_nLanguage = P8_Language();
 +		m_nHUDScale = (int)(100.0f * P8_HUDSize() + 0.5f);
 +		m_nHUDOpacity = (int)(100.0f * P8_HUDOpacity() + 0.5f);
 +		m_nMenuText = (int)(100.0f * P8_MenuTextSize() + 0.5f);
@@ -3744,12 +4617,13 @@ index d2e3bae..6daa71e 100644
  		// the choice for the limit in use; one not among them, the next
  		// higher (or none)
  		int nLimit = P1Config_FramerateLimit();
-@@ -106,7 +138,11 @@ void CFolderInterface::OnFocus(LTBOOL bFocus)
+@@ -106,7 +146,12 @@ void CFolderInterface::OnFocus(LTBOOL bFocus)
  	{
  		UpdateData();
  
 +#ifdef NOLFSRC_VITA
 +		P8_Apply(m_nHUDScale, m_nHUDOpacity, m_nMenuText);
++		P8_SetLanguage(m_nLanguage);
 +#else
  		WriteConsoleFloat("UIScale", (LTFLOAT)m_nHUDScale / 100.0f);
 +#endif
@@ -3757,16 +4631,17 @@ index d2e3bae..6daa71e 100644
  		WriteConsoleInt("ShowFramerate", m_bShowFramerate ? 1 : 0);
  		WriteConsoleInt("RestrictCinematicsTo4x3", m_bCinematics4x3 ? 1 : 0);
 diff --git a/modern/cshell/p3_folderinterface.h b/modern/cshell/p3_folderinterface.h
-index 416ce2c..76e7c01 100644
+index 416ce2c..c3b5bb2 100644
 --- a/modern/cshell/p3_folderinterface.h
 +++ b/modern/cshell/p3_folderinterface.h
-@@ -18,6 +18,10 @@ public:
+@@ -18,6 +18,11 @@ public:
  
  protected:
  	int		m_nHUDScale;		// UIScale, in percent
 +#ifdef NOLFSRC_VITA
 +	int		m_nHUDOpacity;		// HUDOpacity and MenuTextSize, in percent (p8_ui.h)
 +	int		m_nMenuText;
++	int		m_nLanguage;		// GameLanguage, as its choice
 +#endif
  	int		m_nFramerate;		// FramerateLimit, as its choice (M-P1-25)
  	LTBOOL	m_bShowFramerate;	// ShowFramerate
@@ -4061,10 +4936,10 @@ index af7db78..83e059a 100644
  void	P7Pad_AddLook(float* pOffsets);			// M-P7-03: the right stick, into the camera's yaw/pitch
 diff --git a/modern/cshell/p8_ui.cpp b/modern/cshell/p8_ui.cpp
 new file mode 100644
-index 0000000..6871452
+index 0000000..088624c
 --- /dev/null
 +++ b/modern/cshell/p8_ui.cpp
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,120 @@
 +// p8_ui.cpp -- see p8_ui.h.
 +
 +#include "stdafx.h"
@@ -4074,7 +4949,13 @@ index 0000000..6871452
 +#include "InterfaceResMgr.h"
 +#include "cshell/p3_ui.h"
 +#include "cshell/p8_ui.h"
++#include "ClientUtilities.h"
++#include "cres/p8.h"
 +
++extern "C" void nolf_language_set(const char* code);
++extern "C" int nolf_language_available(const char* code);
++
++static VarTrack s_vtLanguage;
 +static VarTrack s_vtSize, s_vtOpacity, s_vtMenuText;
 +static int s_nGeneration = 0;
 +
@@ -4090,6 +4971,42 @@ index 0000000..6871452
 +	s_vtSize.Init(g_pLTClient, "HUDSize", LTNULL, 2.0f);
 +	s_vtOpacity.Init(g_pLTClient, "HUDOpacity", LTNULL, 0.6f);
 +	s_vtMenuText.Init(g_pLTClient, "MenuTextSize", LTNULL, 1.2f);
++	s_vtLanguage.Init(g_pLTClient, "GameLanguage", "auto", 0.0f);
++}
++
++static const struct { const char* szCode; int nName; } s_aLanguages[] =
++{
++	{ "auto", IDS_P8_LANG_AUTO }, { "en", IDS_P8_LANG_EN }, { "fr", IDS_P8_LANG_FR }, { "de", IDS_P8_LANG_DE }, { "it", IDS_P8_LANG_IT },
++	{ "es", IDS_P8_LANG_ES }, { "pl", IDS_P8_LANG_PL }, { "sv", IDS_P8_LANG_SV }, { "ru", IDS_P8_LANG_RU },
++};
++static int s_aChoices[sizeof(s_aLanguages) / sizeof(s_aLanguages[0])], s_nChoices = 0;
++
++int P8_Languages()
++{
++	if (!s_nChoices)
++		for (int i = 0; i < (int)(sizeof(s_aLanguages) / sizeof(s_aLanguages[0])); i++)
++			if (i < 2 || nolf_language_available(s_aLanguages[i].szCode)) s_aChoices[s_nChoices++] = i;
++	return s_nChoices;
++}
++
++int P8_LanguageName(int nChoice) { return s_aLanguages[s_aChoices[nChoice]].nName; }
++
++int P8_Language()
++{
++	const char* sz = s_vtLanguage.GetStr("auto");
++	for (int i = 0; sz && i < P8_Languages(); i++)
++		if (!stricmp(sz, s_aLanguages[s_aChoices[i]].szCode)) return i;
++	return 0;
++}
++
++void P8_SetLanguage(int nChoice)
++{
++	if (nChoice < 0 || nChoice >= P8_Languages() || nChoice == P8_Language()) return;
++	const char* szCode = s_aLanguages[s_aChoices[nChoice]].szCode;
++	WriteConsoleString("GameLanguage", (char*)szCode);
++	nolf_language_set(szCode);
++	g_pInterfaceResMgr->InitFonts();	// with the letters of the new language
++	s_nGeneration++;
 +}
 +
 +float P8_HUDSize()		{ return Clamped(s_vtSize, 2.0f, 1.0f, 2.0f); }
@@ -4145,10 +5062,10 @@ index 0000000..6871452
 +#endif // NOLFSRC_VITA
 diff --git a/modern/cshell/p8_ui.h b/modern/cshell/p8_ui.h
 new file mode 100644
-index 0000000..e532b5f
+index 0000000..dba4107
 --- /dev/null
 +++ b/modern/cshell/p8_ui.h
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,47 @@
 +// p8_ui.h -- the Vita port's sizes: the original menus' text and the original
 +// HUD made larger for a 5-inch screen, and the HUD see-through.  Nothing is
 +// redrawn: the game's own font images and bitmaps are scaled.
@@ -4175,6 +5092,13 @@ index 0000000..e532b5f
 +inline float	P8_ColumnScale()	{ return P8_Part(P8_HUDSize(), 0.5f); }
 +
 +// Writes the variables; new sizes make the fonts again
++// The language of the texts (GameLanguage: "auto" is the console's). The
++// choices are those the package has texts for; the first is always "auto".
++int		P8_Languages();
++int		P8_LanguageName(int nChoice);	// a string's ID
++int		P8_Language();
++void	P8_SetLanguage(int nChoice);
++
 +void	P8_Apply(int nHUDSize, int nHUDOpacity, int nMenuText);	// percents
 +// Titles and lists drawn over the original art never outgrow it
 +float	P8_MenuTitleSize();

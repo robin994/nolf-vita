@@ -107,3 +107,22 @@ BOOL WINAPI TextOutA(HDC h, int x, int y, LPCSTR s, int n)
 	return TRUE;
 }
 }
+
+// The coverage of one character of the package's font, for the letters the
+// game's bitmap fonts lack (extraglyphs.h). free() it; NULL: it has none.
+extern "C" unsigned char* nolf_glyph_coverage(unsigned cp, float sx, float sy, int* w, int* h, int* x0, int* y0)
+{
+	if (!Ready()) return NULL;
+	int g = stbtt_FindGlyphIndex(&g_Info, cp), x1, y1;
+	if (!g) return NULL;
+	stbtt_GetGlyphBitmapBox(&g_Info, g, sx, sy, x0, y0, &x1, &y1);
+	*w = x1 - *x0; *h = y1 - *y0;
+	if (*w <= 0 || *h <= 0) return NULL;
+	unsigned char* p = (unsigned char*)malloc(*w * *h);
+	if (p) stbtt_MakeGlyphBitmap(&g_Info, p, *w, *h, *w, sx, sy, g);
+	return p;
+}
+
+// The pixels of a whole engine surface: the engine sets the function, the client shell calls it
+extern "C" { int (*nolf_surface_pixels_fn)(void*, unsigned*, int); }
+extern "C" int nolf_surface_pixels(void* s, unsigned* p, int write) { return nolf_surface_pixels_fn ? nolf_surface_pixels_fn(s, p, write) : 0; }

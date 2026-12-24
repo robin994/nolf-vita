@@ -1,0 +1,66 @@
+31008	Filtrowanie tekstur
+31009	Sposób filtrowania tekstur: brak, dwuliniowe, trójliniowe lub anizotropowe, które wyostrza odległe powierzchnie.
+31010	Brak
+31011	Trójliniowe
+31012	Anizotropowe 2x
+31013	Anizotropowe 4x
+31014	Anizotropowe 8x
+31015	Anizotropowe 16x
+31016	Dwuliniowe
+31017	Antyaliasing
+31030	Limit klatek
+31031	Utrzymuje 60 klatek na sekundę ekranu: stabilniej i oszczędniej dla baterii.
+31032	Wygładza krawędzie obiektów 3D (MSAA). Zadziała po ponownym uruchomieniu gry.
+31200	Interfejs
+31201	Rozmiar HUD, język, przerywniki i wygląd menu głównego
+31202	INTERFEJS
+31203	Rozmiar HUD
+31204	Wielkość wskaźników zdrowia, pancerza, amunicji i innych
+31205	Limit klatek
+31206	Najwyższa liczba klatek na sekundę.
+31209	Licznik klatek
+31210	Pokazuje liczbę klatek na sekundę w lewym dolnym rogu
+31211	Format przerywników
+31212	Czarne pasy po bokach podczas przerywników, przygotowanych dla formatu 4:3
+31213	4:3
+31214	Pełny ekran
+31215	Grafika menu
+31216	Grafika menu z edycji Game of the Year lub oryginalna
+31217	Game of the Year
+31218	Oryginalna
+31219	Naciśnij dowolny przycisk.
+31400	Szybka zmiana broni
+31401	Następna i poprzednia broń zmieniają się od razu, bez potwierdzania.
+31402	Zoom skokowy
+31404	Przełączanie kucania
+31405	Naciśnij raz, aby kucnąć, i ponownie, aby wstać, zamiast przytrzymywać.
+31600	Kontroler
+31601	Ustawienia kontrolera: szybkość widoku, kierunek i martwe strefy.
+31602	KONTROLER
+31603	Szybkość widoku
+31604	Jak szybko prawy drążek obraca widok.
+31605	Odwróć widok
+31606	Prawy drążek w górę, aby patrzeć w dół.
+31607	Martwa strefa widoku
+31608	Jak daleko wychylić prawy drążek, zanim obróci się widok.
+31609	Martwa strefa ruchu
+31610	Jak daleko wychylić lewy drążek, zanim ruszysz.
+31611	Przywróć kontroler
+31612	Przywraca przyciski kontrolera. Klawiatura i mysz bez zmian.
+31613	Przywrócić domyślne przyciski kontrolera?
+31614	Krzyżyk: przypisz. Kwadrat: usuń przypisania.
+31700	Rozmiar tekstu
+31701	Wielkość tekstu w menu. 100 to rozmiar oryginalny.
+31702	Widoczność HUD
+31703	Jak wyraźne są wskaźniki. 100 to wygląd oryginalny.
+31704	Język tekstów
+31705	Język menu, komunikatów i napisów. Głosy pozostają angielskie.
+31706	Jak w konsoli
+31707	English
+31708	Français
+31709	Deutsch
+31710	Italiano
+31711	Espanol
+31712	Polski
+31713	Svenska
+31714	Russian

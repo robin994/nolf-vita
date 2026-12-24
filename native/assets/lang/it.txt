@@ -1,0 +1,66 @@
+31008	Filtro texture
+31009	Come vengono filtrate le texture: nessun filtro, bilineare, trilineare o anisotropico, che mantiene più nitide le superfici lontane.
+31010	Nessuno
+31011	Trilineare
+31012	Anisotropico 2x
+31013	Anisotropico 4x
+31014	Anisotropico 8x
+31015	Anisotropico 16x
+31016	Bilineare
+31017	Antialiasing
+31030	Limite fotogrammi
+31031	Mantiene il gioco ai 60 fotogrammi al secondo dello schermo: più stabile e con meno consumo di batteria.
+31032	Ammorbidisce i bordi degli oggetti 3D (MSAA). Ha effetto dal prossimo avvio del gioco.
+31200	Interfaccia
+31201	Dimensioni dell'HUD, lingua, filmati e aspetto del menu principale
+31202	INTERFACCIA
+31203	Dimensione HUD
+31204	Quanto sono grandi salute, corazza, munizioni e gli altri indicatori
+31205	Limite fotogrammi
+31206	Il numero massimo di fotogrammi al secondo.
+31209	Contatore fotogrammi
+31210	Mostra i fotogrammi al secondo in basso a sinistra
+31211	Formato filmati
+31212	Aggiunge bande nere ai lati durante i filmati, pensati per il formato 4:3
+31213	4:3
+31214	Schermo intero
+31215	Sfondo del menu
+31216	Usa la grafica del menu della Game of the Year o quella originale
+31217	Game of the Year
+31218	Originale
+31219	Premi un tasto per continuare.
+31400	Cambio arma rapido
+31401	Arma successiva e precedente cambiano subito l'arma, senza attendere la conferma.
+31402	Zoom a scatti
+31404	Abbassati a scatto
+31405	Premi Abbassati una volta per abbassarti e un'altra per rialzarti, invece di tenerlo premuto.
+31600	Controller
+31601	Imposta il controller: velocità della visuale, direzione e zone morte.
+31602	CONTROLLER
+31603	Velocità visuale
+31604	Quanto velocemente la levetta destra gira la visuale.
+31605	Inverti visuale
+31606	Levetta destra in su per guardare in basso.
+31607	Zona morta visuale
+31608	Quanto si deve muovere la levetta destra prima che la visuale giri.
+31609	Zona morta movimento
+31610	Quanto si deve muovere la levetta sinistra prima di camminare.
+31611	Ripristina controller
+31612	Riporta i tasti del controller com'erano. Tastiera e mouse restano invariati.
+31613	Ripristinare i tasti predefiniti del controller?
+31614	Croce: assegna un comando. Quadrato: cancella i comandi.
+31700	Dimensione testo
+31701	Quanto è grande il testo dei menu. 100 è la dimensione originale.
+31702	Opacità HUD
+31703	Quanto sono visibili gli indicatori. 100 è l'aspetto originale.
+31704	Lingua dei testi
+31705	La lingua di menu, messaggi e sottotitoli. Le voci restano in inglese.
+31706	Come la console
+31707	English
+31708	Français
+31709	Deutsch
+31710	Italiano
+31711	Español
+31712	Polski
+31713	Svenska
+31714	Russian
