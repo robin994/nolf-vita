@@ -220,3 +220,9 @@ Per [psp2-tooling](https://github.com/Grarak/psp2-tooling) in futuro eseguire `.
 3. Estendere le lightmap e il cielo alle altre mappe. Completare visibilità BSP, effetti e superfici animate.
 4. Integrare interfaccia, audio, filmati e passaggio tra missioni. Verificare su PS Vita con e senza CapUnlocker. Misurare i colli di bottiglia con psp2-tooling prima di assegnare lavoro al quarto core.
 5. Obiettivo di 60 FPS senza frameskip. Ripetere tre percorsi di 60 secondi in esplorazione, combattimento e scene con effetti, registrando clock, memoria di picco, tempi CPU/GPU e refresh persi separatamente dai caricamenti.
+
+## Licenza
+
+Il codice scritto per questo port è distribuito con licenza [GPL-3.0](LICENSE). Il materiale di terzi mantiene i propri termini, elencati in [NOTICE.md](NOTICE.md). I file del gioco non sono inclusi.
+
+This add-on is not made by or supported by Monolith Productions, or any of its affiliates and subsidiaries.
