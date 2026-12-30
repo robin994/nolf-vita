@@ -168,9 +168,37 @@ static void ReadMsaa()
 	nolf_language_set(szLanguage);
 }
 
+// I file di configurazione stanno nel VPK (assets/data) e si copiano nella
+// cartella dei dati solo se mancano: quelli di chi gioca non si toccano. Si
+// scrive su un nome provvisorio, così una copia interrotta non resta a metà.
+static void InstallData()
+{
+	static const char* const s_aFiles[] = { "autoexec.cfg", "hang.txt", "shots.txt" };
+	for (const char* pName : s_aFiles)
+	{
+		struct stat st;
+		if (stat(pName, &st) == 0)
+			continue;
+		char szTemp[64], aBuf[4096];
+		snprintf(szTemp, sizeof szTemp, "%s.new", pName);
+		FILE* in = fopen((std::string("app0:data/") + pName).c_str(), "rb");
+		FILE* out = in ? fopen(szTemp, "wb") : NULL;
+		bool bOk = out != NULL;
+		size_t n;
+		while (bOk && (n = fread(aBuf, 1, sizeof aBuf, in)) > 0)
+			bOk = fwrite(aBuf, 1, n, out) == n;
+		if (in) { if (ferror(in)) bOk = false; fclose(in); }
+		if (out && fclose(out)) bOk = false;
+		if (bOk) bOk = rename(szTemp, pName) == 0;
+		if (!bOk && out) remove(szTemp);
+		nolf_log("main: %s %s", pName, bOk ? "installato dal VPK" : "NON installato");
+	}
+}
+
 int main(int, char**)
 {
 	// The launcher's SetCurrentDirectory(InstallDir)
+	mkdir("ux0:data", 0777); mkdir(NOLF_DATA_DIR, 0777);
 	nolf_set_cwd(NOLF_DATA_DIR);
 	nolf_log("NOLF for PS Vita: data in %s", nolf_cwd());
 	// If this line is missing (no log.txt at all), the C runtime failed
@@ -187,6 +215,7 @@ int main(int, char**)
 	nolf_log("main: clocks ARM %d, bus %d, GPU %d MHz", scePowerGetArmClockFrequency(),
 		scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency());
 
+	InstallData();
 	vglSetVDMBufferSize(1024 * 1024);
 	ReadMsaa();
 	vglInitExtended(2 * 1024 * 1024, 960, 544, 16 * 1024 * 1024, nolf_msaa / 2);	// SCE_GXM_MULTISAMPLE_NONE, 2X, 4X

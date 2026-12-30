@@ -15,8 +15,14 @@ arm-vita-eabi-g++ -Wl,-q -Wl,--gc-sections -Wl,-Map=$V/nolf.map $W -Wl,--wrap=gp
 arm-vita-eabi-size $V/nolf.elf
 vita-elf-create $V/nolf.elf $V/nolf.velf > $V/velf.log
 vita-make-fself -c $V/nolf.velf $V/eboot.bin
-vita-mksfoex -s APP_VER=01.00 -s TITLE_ID=$ID -d ATTRIBUTE2=12 "No One Lives Forever" $V/param.sfo
+vita-mksfoex -s APP_VER=01.00 -s TITLE_ID=$ID -d ATTRIBUTE2=12 "The Operative: No One Lives Forever" $V/param.sfo
+python3 -I $N/tools/sfo.py $V/param.sfo STITLE "No One Lives Forever"   # il nome sotto l'icona
 A=(-a $N/assets/font.ttf=font.ttf); for f in icon0.png pic0.png livearea/contents/{template.xml,bg0.png,frame1.png}; do A+=(-a $N/assets/sce_sys/$f=sce_sys/$f); done
 rm -rf $V/lang; python3 -I $N/tools/lang.py $V/lang; for f in $V/lang/*.txt; do A+=(-a $f=lang/${f:t}); done
+rm -rf $V/data; cp -R $N/assets/data $V/data; for f in $V/data/*; do A+=(-a $f=data/${f:t}); done
 vita-pack-vpk -s $V/param.sfo -b $V/eboot.bin $A $V/nolf.vpk
+# Il pacchetto pubblico: i testi delle edizioni tradotte sono del gioco e restano fuori
+P=(); for ((i = 1; i <= $#A; i += 2)); do [[ $A[i+1] == *=lang/* ]] || P+=(-a $A[i+1]); done
+for f in $N/assets/lang/*.txt; do P+=(-a $f=port/${f:t}); done
+vita-pack-vpk -s $V/param.sfo -b $V/eboot.bin $P $V/nolf-public.vpk
 ls -la $V/nolf.vpk

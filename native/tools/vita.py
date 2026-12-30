@@ -46,9 +46,10 @@ elif c == "vpk": mk(f, D); put(f, V + "/nolf.vpk", D + "/nolf.vpk")
 elif c == "eboot":
     if "eboot.bin" not in ls(f, A): sys.exit("NOLF10002 non è installato")
     put(f, V + "/eboot.bin", A + "/eboot.bin")
-    if os.path.isdir(V + "/lang"):
-        mk(f, A + "/lang")
-        for x in sorted(os.listdir(V + "/lang")): put(f, f"{V}/lang/{x}", f"{A}/lang/{x}")
+    for d in ("lang", "data"):
+        if not os.path.isdir(V + "/" + d): continue
+        mk(f, A + "/" + d)
+        for x in sorted(os.listdir(V + "/" + d)): put(f, f"{V}/{d}/{x}", f"{A}/{d}/{x}")
 elif c == "log": f.retrbinary("RETR " + D + "/log.txt", sys.stdout.buffer.write)
 elif c == "prendi": f.retrbinary("RETR " + D + "/" + sys.argv[2], open(sys.argv[3], "wb").write)
 elif c == "segui":                                        # finché non finisce il tempo, il gioco si ferma o cade

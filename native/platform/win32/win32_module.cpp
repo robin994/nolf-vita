@@ -632,6 +632,13 @@ extern "C" void nolf_language_set(const char* code)
 		s_LangModule = NULL;
 	}
 	char path[64];
+	// The public package has only the port's own texts (port/): with none of
+	// the game's in that language they would leave the menus half translated.
+	if (nolf_language_available(code))
+	{
+		snprintf(path, sizeof(path), "app0:port/%s.txt", code);
+		ReadLanguageFile(path);
+	}
 	snprintf(path, sizeof(path), "app0:lang/%s.txt", code);
 	ReadLanguageFile(path);
 	snprintf(path, sizeof(path), "lang/%s.txt", code);
